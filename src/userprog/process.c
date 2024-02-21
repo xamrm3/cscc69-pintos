@@ -88,6 +88,10 @@ start_process (void *file_name_)
 int
 process_wait (tid_t child_tid UNUSED) 
 {
+  //have to get some child thread? -- threads dont have children??
+  
+  //TEMP CHANGE
+  while(1){}
   return -1;
 }
 
@@ -97,6 +101,10 @@ process_exit (void)
 {
   struct thread *cur = thread_current ();
   uint32_t *pd;
+
+  //Print the exit message
+  if (cur->command != NULL)
+    printf ("%s: exit(%d)\n", cur->command, cur->exit_status);
 
   /* Destroy the current process's page directory and switch back
      to the kernel-only page directory. */
@@ -195,7 +203,7 @@ struct Elf32_Phdr
 #define PF_W 2          /* Writable. */
 #define PF_R 4          /* Readable. */
 
-static bool setup_stack (void **esp);
+static bool setup_stack (void **esp, const char *file_name);
 static bool validate_segment (const struct Elf32_Phdr *, struct file *);
 static bool load_segment (struct file *file, off_t ofs, uint8_t *upage,
                           uint32_t read_bytes, uint32_t zero_bytes,
@@ -302,7 +310,7 @@ load (const char *file_name, void (**eip) (void), void **esp)
     }
 
   /* Set up stack. */
-  if (!setup_stack (esp))
+  if (!setup_stack (esp, file_name))
     goto done;
 
   /* Start address. */
@@ -427,17 +435,109 @@ load_segment (struct file *file, off_t ofs, uint8_t *upage,
 /* Create a minimal stack by mapping a zeroed page at the top of
    user virtual memory. */
 static bool
-setup_stack (void **esp) 
-{
+setup_stack (void **esp, const char *file_name) 
+{  
   uint8_t *kpage;
   bool success = false;
+
+  // for using strtok_r
+  char *token, *save_ptr, *fn_copy;
+
+  // for returns of strtok_r
+  char **tokens = palloc_get_page(0);
+  int idx = 0;
+
+  fn_copy = palloc_get_page (0);
+  if (fn_copy == NULL)
+    return TID_ERROR;
+  strlcpy (fn_copy, file_name, PGSIZE);
+
+  // get arguments
+  for (token = strtok_r (fn_copy, " ", &save_ptr); token != NULL;
+        token = strtok_r (NULL, " ", &save_ptr))
+  {
+    tokens[idx] = token;
+    
+    // first returned is the command
+    if (idx == 0)
+      thread_current()->command = token;
+    idx++;
+  }
+
+  //idx is now # elements in tokens
 
   kpage = palloc_get_page (PAL_USER | PAL_ZERO);
   if (kpage != NULL) 
     {
       success = install_page (((uint8_t *) PHYS_BASE) - PGSIZE, kpage, true);
       if (success)
+      {
         *esp = PHYS_BASE;
+        
+        //cast char pointer for esp to easily manipulate it
+        char* charEsp = (char*)*esp;
+        //*esp = PHYS_BASE - 32; //TEMP CHANGE - need to properly set up stack
+        //need to push to stack
+        //memset(*esp+4, 1, 1) ex. to set argc for args none
+        //might need to add more arguments to pass in data
+        //hex_dump((uintptr_t)PHYS_BASE-32, *esp, 32, true) to see representation of stack
+
+
+        //first push onto stack content of tokens in right to left order (doesnt really matter but do for consistency)
+        //right to left -> last index to first index
+        //use strlcpy since it will do auto null terminator?
+        int tokens_len = 0;
+        int token_len = 0;
+        for (int i=idx-1 ; i>=0; i--)
+        {
+          //get length of token and increase total length of tokens accounting for null terminator
+          token_len = strlen(tokens[i]) + 1;
+          tokens_len += token_len;
+          
+          //then push onto stack - strlcpy will do auto null terminator
+          charEsp -= token_len;
+          strlcpy(charEsp, tokens[i], token_len);
+
+          //save token address - override the token in the list as its not needed anymore but keeps order
+          tokens[i] = charEsp;
+        }
+
+        //then word align
+        int align_needed = (4 - (tokens_len % 4));
+        if (align_needed != 4)
+        {
+          charEsp -= align_needed;
+          memset(charEsp, 0, align_needed);
+        }
+
+        //then 0 (sentinel) + argument pointers in right to left order - argv elements
+        //sentinel
+        charEsp -= 4;
+        memset(charEsp, 0, 4);
+
+        //argv pointers
+        for (int i=idx-1 ; i>=0; i--)
+        {
+          charEsp -= 4;
+          *(int*)charEsp = (int)tokens[i];
+        }
+
+        //then argv
+        char* argv = charEsp;
+        charEsp -= 4;
+        *(int*)charEsp = (int)argv;
+
+        //then argc
+        charEsp -= 4;
+        *charEsp = idx;
+
+        //finally dummy return address
+        charEsp -= 4;
+        memset(charEsp, 0, 4);
+
+        *esp = charEsp;
+        //hex_dump((uintptr_t)PHYS_BASE-32, *esp, 32, true);
+      }
       else
         palloc_free_page (kpage);
     }

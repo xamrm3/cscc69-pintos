@@ -90,6 +90,9 @@ struct thread
     int priority;                       /* Priority. */
     struct list_elem allelem;           /* List element for all threads list. */
 
+    char *command;                      /* Name of the command this thread executes*/
+    int exit_status;                    /* Exit status*/
+
     /* Shared between thread.c and synch.c. */
     struct list_elem elem;              /* List element. */
 
