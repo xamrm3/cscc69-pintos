@@ -28,61 +28,28 @@ static bool load (char *args, void (**eip) (void), void **esp);
 tid_t
 process_execute (const char *file_name) 
 {
-  char *fn_copy;
+  char *args;
   tid_t tid;
-  
-  int i = strlen(file_name); // to ignore commanf name strlen(file_name) + 1;
-  char *args = palloc_get_page(0);
 
-  fn_copy = palloc_get_page (0);
-  if (fn_copy == NULL)
-    return TID_ERROR;
+  int i = strlen(file_name);
+  args = palloc_get_page(0);
+
+  //copy file_name and and other arguments into args
   strlcpy (&args[0], file_name, PGSIZE);
-  printf ("args 2 %s\n", args);
   while (file_name[i] || file_name[i+1])
   {
     char c = file_name[i];
-    printf("argv[%d] = %c\n", i, c);
     if (!file_name[i])
-    {
-      //strlcat (args, " ", PGSIZE);
       memcpy(&args[i], " ", strlen(" "));
-    }
     else
-    {
-      //strlcat (args, &c, PGSIZE);
       memcpy(&args[i], &c, 1);
-      // printf ("c %d\n", strlen(&c));
-    }
     i++;
   }
-  printf ("args %d\n", strlen(args));
-  // printf ("first %s\n", strtok_r (args, " ", &save_ptr));
-  // int i = 2;
-  // while (argv[i])
-  // {
-  //   printf ("argv[%d] %s\n", i, argv[i]);
-  //   i++;
-  // }
-  // if (strcmp(file_name[3], NULL))
-  //   printf("null\n");
-  // printf ("process_execute: %s\n", file_name + 12);
-  // printf ("process_execute: %s\n", file_name + 13);
-  // printf ("process_execute: %s\n", file_name + 14);
-  // printf ("process_execute: %s\n", file_name + 15);
-
-  /* Make a copy of FILE_NAME.
-     Otherwise there's a race between the caller and load(). */
-  // fn_copy = palloc_get_page (0);
-  // if (fn_copy == NULL)
-  //   return TID_ERROR;
-  // strlcpy (&args[0], file_name, PGSIZE);
-  // printf ("args 2 %s\n", args);
 
   /* Create a new thread to execute FILE_NAME. */
   tid = thread_create (file_name, PRI_DEFAULT, start_process, args);
   if (tid == TID_ERROR)
-    palloc_free_page (fn_copy); 
+    palloc_free_page (args); 
   return tid;
 }
 
@@ -264,13 +231,14 @@ load (char *args, void (**eip) (void), void **esp)
   bool success = false;
   int i;
 
+  //make a copy of args and get the file name
   char *save_ptr;
-
   char *args_copy = palloc_get_page (0);
+  if (args_copy == NULL)
+    return TID_ERROR;
   strlcpy (args_copy, args, PGSIZE);
   const char *file_name = strtok_r (args, " ", &save_ptr);
-  //print args_copy length
-  //printf ("args_copy length %d\n", strlen (args_copy));
+
 
   /* Allocate and activate page directory. */
   t->pagedir = pagedir_create ();
@@ -490,33 +458,23 @@ setup_stack (void **esp, char *args)
   bool success = false;
 
   // for using strtok_r
-  char *token, *save_ptr;//, *fn_copy;
+  char *token, *save_ptr;
 
   // for returns of strtok_r
   char **tokens = palloc_get_page(0);
   int idx = 0;
-
-  // fn_copy = palloc_get_page (0);
-  // if (fn_copy == NULL)
-  //   return TID_ERROR;
-  // strlcpy (fn_copy, file_name, PGSIZE);
-  printf("***args: %s\n", args);
-  printf("***args length: %d\n", strlen(args));
   
-  // get arguments
+  // get arguments, idx will be # elements in tokens after
   for (token = strtok_r (args, " ", &save_ptr); token != NULL;
         token = strtok_r (NULL, " ", &save_ptr))
   {
     tokens[idx] = token;
-    printf("***get token: %s\n", token);
+
     // first returned is the command
     if (idx == 0)
       thread_current()->command = token;
     idx++;
   }
-
-  //idx is now # elements in tokens
-  //printf("***idx: %d\n", idx);
 
   kpage = palloc_get_page (PAL_USER | PAL_ZERO);
   if (kpage != NULL) 
@@ -528,16 +486,8 @@ setup_stack (void **esp, char *args)
         
         //cast char pointer for esp to easily manipulate it
         char* charEsp = (char*)*esp;
-        //*esp = PHYS_BASE - 32; //TEMP CHANGE - need to properly set up stack
-        //need to push to stack
-        //memset(*esp+4, 1, 1) ex. to set argc for args none
-        //might need to add more arguments to pass in data
-        //hex_dump((uintptr_t)PHYS_BASE-32, *esp, 32, true) to see representation of stack
 
-
-        //first push onto stack content of tokens in right to left order (doesnt really matter but do for consistency)
-        //right to left -> last index to first index
-        //use strlcpy since it will do auto null terminator?
+        //first push onto stack content of tokens
         int tokens_len = 0;
         int token_len = 0;
         for (int i=idx-1 ; i>=0; i--)
@@ -545,7 +495,7 @@ setup_stack (void **esp, char *args)
           //get length of token and increase total length of tokens accounting for null terminator
           token_len = strlen(tokens[i]) + 1;
           tokens_len += token_len;
-          printf("***push token: %s\n", tokens[i]);
+
           //then push onto stack - strlcpy will do auto null terminator
           charEsp -= token_len;
           strlcpy(charEsp, tokens[i], token_len);
@@ -562,7 +512,7 @@ setup_stack (void **esp, char *args)
           memset(charEsp, 0, align_needed);
         }
 
-        //then 0 (sentinel) + argument pointers in right to left order - argv elements
+        //then 0 (sentinel) + argument pointers
         //sentinel
         charEsp -= 4;
         memset(charEsp, 0, 4);
@@ -583,16 +533,17 @@ setup_stack (void **esp, char *args)
         charEsp -= 4;
         *charEsp = idx;
 
-        //finally dummy return address
+        //finally dummy return address and update esp
         charEsp -= 4;
         memset(charEsp, 0, 4);
-
         *esp = charEsp;
-        hex_dump((uintptr_t)*esp, *esp, PHYS_BASE-(uintptr_t)*esp, true);
+        
+        //hex_dump((uintptr_t)*esp, *esp, PHYS_BASE-(uintptr_t)*esp, true);
       }
       else
         palloc_free_page (kpage);
     }
+  palloc_free_page (tokens);
   return success;
 }
 
