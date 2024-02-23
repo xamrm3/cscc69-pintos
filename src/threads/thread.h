@@ -4,6 +4,7 @@
 #include <debug.h>
 #include <list.h>
 #include <stdint.h>
+#include "threads/synch.h"
 
 /* States in a thread's life cycle. */
 enum thread_status
@@ -93,6 +94,10 @@ struct thread
     char *command;                      /* Name of the command this thread executes*/
     int exit_status;                    /* Exit status*/
 
+    struct list children;               /* List of child threads*/
+    struct list_elem childrenelem;      /* List element for children list*/
+    struct semaphore wait_sema;         /* Semaphore that waits for the child to terminate*/
+
     /* Shared between thread.c and synch.c. */
     struct list_elem elem;              /* List element. */
 
@@ -140,5 +145,7 @@ int thread_get_nice (void);
 void thread_set_nice (int);
 int thread_get_recent_cpu (void);
 int thread_get_load_avg (void);
+
+struct thread *get_thread (tid_t);
 
 #endif /* threads/thread.h */

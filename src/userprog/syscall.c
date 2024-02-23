@@ -5,7 +5,12 @@
 #include "threads/thread.h"
 #include "threads/vaddr.h"
 #include "devices/shutdown.h"
+#include "devices/input.h"
 #include "userprog/pagedir.h"
+#include "userprog/process.h"
+#include "filesys/filesys.h"
+#include "filesys/file.h"
+#include "threads/synch.h"
 
 static void syscall_handler (struct intr_frame *);
 static void check_below (const void *);
@@ -23,13 +28,16 @@ static void seek (int, unsigned);
 static unsigned tell (int);
 static void close (int);
 
+static struct lock file_lock;
+
 void
 syscall_init (void) 
 {
   intr_register_int (0x30, 3, INTR_ON, syscall_handler, "syscall");
+  lock_init (&file_lock);
 }
 
-/* Checks if ptr is below PHYS_BASE*/
+/* Checks if ptr is below PHYS_BASE and exits if it is invalid*/
 static void
 check_below (const void *ptr)
 {
@@ -103,34 +111,34 @@ syscall_handler (struct intr_frame *f UNUSED)
       halt ();
       break;
     case SYS_EXIT: //1
-      exit (0); //if called from here, its always ok so just 0?
+      exit (args[0]);
       break;
     case SYS_EXEC: //2
-      f->eax = exec (args[0]);
+      f->eax = exec ((const char*) args[0]);
       break;
     case SYS_WAIT: //3
-      f->eax = wait (args[0]);
+      f->eax = wait (args[0]); //child stuff - fn done (?) but still have to do child stuff - lots of work since have to change process_wait
       break;
     case SYS_CREATE: //4
-      f->eax = create (args[0], args[1]);
+      f->eax = create ((const char*) args[0], args[1]);
       break;
     case SYS_REMOVE: //5
-      f->eax = remove (args[0]);
+      f->eax = remove ((const char*) args[0]);
       break;
     case SYS_OPEN: //6
-      f->eax = open (args[0]);
+      f->eax = open ((const char *) args[0]); //child stuff - actually maybe no
       break;
     case SYS_FILESIZE: //7
       f->eax = filesize (args[0]);
       break;
     case SYS_READ: //8
-      f->eax = read (args[0], args[1], args[2]);
+      f->eax = read (args[0], (void *) args[1], (unsigned) args[2]);
       break;
     case SYS_WRITE: //9
       f->eax = write (args[0], (void *) args[1], (unsigned) args[2]);
       break;
     case SYS_SEEK: //10
-      seek (args[0], args[1]);
+      seek (args[0], (unsigned) args[1]);
       break;
     case SYS_TELL: //11
       f->eax = tell (args[0]);
@@ -157,83 +165,129 @@ exit (int status)
 }
 
 static pid_t
-exec (const char *cmd_line)
+exec (const char *cmd_line)//some tests might not work until wait works
 {
-  //check cmd_line valid?
-  return -1;
+  check_below (cmd_line); //bound-3 passes test but should fail
+  //printf ("exec: %s\n", cmd_line);
+  return process_execute (cmd_line);
 }
 
 static int
 wait (pid_t pid)
 {
-  return -1;
+  return process_wait(pid); //have to properly impliment
 }
 
 static bool
-create (const char *file, unsigned initial_size)
+create (const char *file, unsigned initial_size) //create-empty doesnt complete?
 {
-  return false;
+  check_below (file);
+  bool success;
+  lock_acquire(&file_lock);
+  success = filesys_create(file, initial_size);
+  lock_release(&file_lock);
+  return success;
 }
 
 static bool
 remove (const char *file)
 {
-  return false;
+  check_below (file);
+  bool success;
+  lock_acquire(&file_lock);
+  success = filesys_remove(file);
+  lock_release(&file_lock);
+  return success;
 }
 
 static int
 open (const char *file)
 {
+  check_below (file);
+  //bool = filesys_open(file)
+  //if null then exit
+  //need to implement child stuff first -actually maybe no
+  //assosiate a fd with each opened file
   return -1;
 }
 
 static int
 filesize (int fd)
 {
+  //file_length(file) where file is associated with some fd
+  //have to have a way to find what file is associated with each fd
   return -1;
 }
 
 static int
 read (int fd, void *buffer, unsigned size)
 {
-  return -1;
+  check_below (buffer);
+  
+  int num_read = 0;
+  if (fd == 0)
+  {
+    for (; num_read < size; num_read++)
+    {
+      char c = input_getc();
+      //build a string with c and put it in buffer? how?
+      //input.c has its own buffer so maybe not? 
+    }
+  }
+  else
+  {
+    //get open file and use 
+    //num_read = file_read(file)
+  }
+  return num_read;
 }
 
 static int
 write (int fd, const void *buffer, unsigned size)
 {
+  check_below(buffer);
+  
   unsigned buffer_limit = 300;
-  int written = 0;
+  int num_written = 0;
 
   if (fd == 1)
   {
     for (; size > buffer_limit; size -= buffer_limit)
     {
       putbuf (buffer, buffer_limit);
-      written += buffer_limit;
+      num_written += buffer_limit;
     }
     putbuf (buffer, size);
-    written += size;
+    num_written += size;
   }
   else
   {
     // write to some other file fd
+    // get the file associated with fd
+    // written = file_write(file, buffer, size)
   }
-  return written;
+  return num_written;
 }
 
 static void
 seek (int fd, unsigned position)
 {
+  // get file associated with fd
+  // file_seek(file, position)
 }
 
 static unsigned
 tell (int fd)
 {
-  return -1;
+  // get file associated with fd
+  //return file_tell(file)
+  return 0; //0 if there is none to read?
 }
 
 static void
 close (int fd)
 {
+  //get file associated with fd
+  //file_close(file)
+  //deassociate fd with file?
 }

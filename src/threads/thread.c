@@ -466,6 +466,8 @@ init_thread (struct thread *t, const char *name, int priority)
 
   t->command = NULL;
   t->exit_status = -1;
+  list_init (&t->children);
+  sema_init (&t->wait_sema, 0);
 
   old_level = intr_disable ();
   list_push_back (&all_list, &t->allelem);
@@ -585,3 +587,22 @@ allocate_tid (void)
 /* Offset of `stack' member within `struct thread'.
    Used by switch.S, which can't figure it out on its own. */
 uint32_t thread_stack_ofs = offsetof (struct thread, stack);
+
+/* Returns the thread associated with TID, or NULL if it doesn't exist*/
+struct thread *
+get_thread (tid_t tid)
+{
+  struct list_elem *e;
+
+  // search for the thread with tid TID
+  for (e = list_begin (&all_list); e != list_end (&all_list);
+        e = list_next (e))
+    {
+      struct thread *t = list_entry (e, struct thread, allelem);
+      
+      // found the thread
+      if (t->tid == tid)
+        return t;
+    }
+  return NULL;
+}
