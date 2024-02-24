@@ -470,6 +470,9 @@ init_thread (struct thread *t, const char *name, int priority)
   sema_init (&t->wait_sema, 0);
   list_init (&t->opened_files);
   t->free_fd = 2;
+  t->successful_load = true;
+  sema_init (&t->load_sema, 0);
+  sema_init (&t->exit_sema, 0);
 
   old_level = intr_disable ();
   list_push_back (&all_list, &t->allelem);

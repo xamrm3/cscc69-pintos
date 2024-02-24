@@ -169,7 +169,7 @@ static pid_t
 exec (const char *cmd_line)//some tests might not work until wait works
 {
   check_below (cmd_line); //bound-3 passes test but should fail
-  //printf ("exec: %s\n", cmd_line);
+  // printf ("exec: %s\n", cmd_line);
   return process_execute (cmd_line);
 }
 
@@ -218,7 +218,6 @@ open (const char *file)
 
   struct opened_file *new_file = palloc_get_page(0);
   struct thread *cur = thread_current();
-
   new_file->fd = cur->free_fd;
   cur->free_fd++;
   lock_acquire(&file_lock);

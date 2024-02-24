@@ -102,6 +102,11 @@ struct thread
     struct list opened_files;           /* List of opened files*/
     int free_fd;                        /* The next fd that is free to use*/
 
+    bool successful_load;               /* Whether the load was successful*/
+    struct semaphore load_sema;         /* Semaphore that waits for the load to complete*/
+
+    struct semaphore exit_sema;         /* Semaphore that waits to exit until parent is done */
+
     /* Shared between thread.c and synch.c. */
     struct list_elem elem;              /* List element. */
 

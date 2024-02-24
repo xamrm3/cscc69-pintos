@@ -45,17 +45,16 @@ process_execute (const char *file_name)
     palloc_free_page (fn_copy);
   else
   {
-    //get child
-    //put in cur->children
-    struct thread *c;
-    c = get_thread (tid);
+    struct thread *c = get_thread (tid);
     
-    //do anything if its null? only way iy wouldnt be found is if it
-    //wasnt in all list but if its not in all list then create returns error
-    //so all good? double check to be safe ig
+    /* Add the child thread to the parent's list and check if it loaded */
     if (c != NULL)
+    {
       list_push_front (&thread_current()->children, &c->childrenelem);
-
+      sema_down(&c->load_sema);
+      if (!c->successful_load)
+        tid = TID_ERROR;
+    }
   }
   return tid;
 }
@@ -78,8 +77,16 @@ start_process (void *file_name_)
 
   /* If load failed, quit. */
   palloc_free_page (file_name);
+  struct thread *cur = thread_current ();
   if (!success) 
+  {
+    cur->successful_load = false;
+    sema_up (&cur->load_sema);
     thread_exit ();
+  }
+
+  /* Done loading*/
+  sema_up (&cur->load_sema);
 
   /* Start the user process by simulating a return from an
      interrupt, implemented by intr_exit (in
@@ -132,8 +139,9 @@ process_wait (tid_t child_tid UNUSED)
   //wait until child terminates, sema up in process_exit?
   //if cur in process exit is child here then when it ups in exit down will continue here
   
-  //wait for the child to terminate and return its exit status
+  //wait for the child to exit, signal its exiting and return its exit status
   sema_down (&child->wait_sema);
+  sema_up (&child->exit_sema);
   return child->exit_status;
   //TEMP CHANGE
   // while(1){}
@@ -162,8 +170,9 @@ process_exit (void)
   if (cur->command != NULL)
     printf ("%s: exit(%d)\n", cur->command, cur->exit_status);
   
-  //this thread has terminated, so its parent process can stop waiting
+  //parent process can go, exit when its done
   sema_up (&cur->wait_sema);
+  sema_down (&cur->exit_sema);
 
   /* Destroy the current process's page directory and switch back
      to the kernel-only page directory. */
