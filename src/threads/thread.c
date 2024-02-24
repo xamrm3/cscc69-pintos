@@ -468,6 +468,8 @@ init_thread (struct thread *t, const char *name, int priority)
   t->exit_status = -1;
   list_init (&t->children);
   sema_init (&t->wait_sema, 0);
+  list_init (&t->opened_files);
+  t->free_fd = 2;
 
   old_level = intr_disable ();
   list_push_back (&all_list, &t->allelem);

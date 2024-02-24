@@ -11,6 +11,7 @@
 #include "filesys/filesys.h"
 #include "filesys/file.h"
 #include "threads/synch.h"
+#include "threads/palloc.h"
 
 static void syscall_handler (struct intr_frame *);
 static void check_below (const void *);
@@ -27,6 +28,7 @@ static int write (int, const void *, unsigned);
 static void seek (int, unsigned);
 static unsigned tell (int);
 static void close (int);
+static struct opened_file *find_file (int);
 
 static struct lock file_lock;
 
@@ -105,7 +107,6 @@ syscall_handler (struct intr_frame *f UNUSED)
 
   //f->eax = args[2];
 
-  //probably have to change most of this, just filler arg passing for now
   switch (syscall_number) {
     case SYS_HALT: //0
       halt ();
@@ -117,7 +118,7 @@ syscall_handler (struct intr_frame *f UNUSED)
       f->eax = exec ((const char*) args[0]);
       break;
     case SYS_WAIT: //3
-      f->eax = wait (args[0]); //child stuff - fn done (?) but still have to do child stuff - lots of work since have to change process_wait
+      f->eax = wait (args[0]);
       break;
     case SYS_CREATE: //4
       f->eax = create ((const char*) args[0], args[1]);
@@ -126,7 +127,7 @@ syscall_handler (struct intr_frame *f UNUSED)
       f->eax = remove ((const char*) args[0]);
       break;
     case SYS_OPEN: //6
-      f->eax = open ((const char *) args[0]); //child stuff - actually maybe no
+      f->eax = open ((const char *) args[0]);
       break;
     case SYS_FILESIZE: //7
       f->eax = filesize (args[0]);
@@ -208,6 +209,27 @@ open (const char *file)
   //if null then exit
   //need to implement child stuff first -actually maybe no
   //assosiate a fd with each opened file
+  //threads have list of files. files have to be associated with fd -> data struct of fd and file?
+  //first fd is 2. subsequent fds should be 3, 4, ...
+  //order files by fd, get last file, new life is last->fd + 1
+  //can use list_back on non empty. use list_empty to check
+  //track next free fd in thread since each thread has its own fds, init to 2
+  //much faster and easier to do
+
+  struct opened_file *new_file = palloc_get_page(0);
+  struct thread *cur = thread_current();
+
+  new_file->fd = cur->free_fd;
+  cur->free_fd++;
+  lock_acquire(&file_lock);
+  new_file->file = filesys_open(file);
+  lock_release(&file_lock);
+
+  if (new_file->file != NULL)
+  {
+    list_push_back (&cur->opened_files, &new_file->elem);
+    return new_file->fd;
+  }
   return -1;
 }
 
@@ -216,7 +238,14 @@ filesize (int fd)
 {
   //file_length(file) where file is associated with some fd
   //have to have a way to find what file is associated with each fd
-  return -1;
+  struct opened_file *file = find_file (fd);
+  int size;
+  if (file == NULL)
+    return 0;
+  lock_acquire(&file_lock);
+  size = file_length(file->file);
+  lock_release(&file_lock);
+  return size;
 }
 
 static int
@@ -224,12 +253,13 @@ read (int fd, void *buffer, unsigned size)
 {
   check_below (buffer);
   
-  int num_read = 0;
+  unsigned num_read = 0;
   if (fd == 0)
   {
     for (; num_read < size; num_read++)
     {
-      char c = input_getc();
+      //char c = input_getc();
+      input_getc();
       //build a string with c and put it in buffer? how?
       //input.c has its own buffer so maybe not? 
     }
@@ -238,6 +268,12 @@ read (int fd, void *buffer, unsigned size)
   {
     //get open file and use 
     //num_read = file_read(file)
+    struct opened_file *file = find_file (fd);
+    if (file == NULL)
+      return -1;
+    lock_acquire(&file_lock);
+    num_read = file_read(file->file, buffer, size);
+    lock_release(&file_lock);
   }
   return num_read;
 }
@@ -245,8 +281,10 @@ read (int fd, void *buffer, unsigned size)
 static int
 write (int fd, const void *buffer, unsigned size)
 {
+  // printf ("fd: %d\n", fd);
+  // printf ("buff: %p\n", buffer);
+
   check_below(buffer);
-  
   unsigned buffer_limit = 300;
   int num_written = 0;
 
@@ -265,6 +303,12 @@ write (int fd, const void *buffer, unsigned size)
     // write to some other file fd
     // get the file associated with fd
     // written = file_write(file, buffer, size)
+    struct opened_file *file = find_file (fd);
+    if (file == NULL)
+      return -1;
+    lock_acquire(&file_lock);
+    num_written = file_write(file->file, buffer, size);
+    lock_release(&file_lock);
   }
   return num_written;
 }
@@ -274,6 +318,13 @@ seek (int fd, unsigned position)
 {
   // get file associated with fd
   // file_seek(file, position)
+  struct opened_file *file = find_file (fd);
+  if (file != NULL)
+  {
+    lock_acquire(&file_lock);
+    file_seek(file->file, position);
+    lock_release(&file_lock);
+  }
 }
 
 static unsigned
@@ -281,7 +332,16 @@ tell (int fd)
 {
   // get file associated with fd
   //return file_tell(file)
-  return 0; //0 if there is none to read?
+  //0 if there is none to read?
+  struct opened_file *file = find_file (fd);
+  int position = 0;
+  if (file != NULL)
+  {
+    lock_acquire(&file_lock);
+    position = file_tell(file->file);
+    lock_release(&file_lock);
+  }
+  return position;
 }
 
 static void
@@ -290,4 +350,29 @@ close (int fd)
   //get file associated with fd
   //file_close(file)
   //deassociate fd with file?
+  struct opened_file *file = find_file (fd);
+  if (file != NULL)
+  {
+    lock_acquire(&file_lock);
+    file_close(file->file);
+    lock_release(&file_lock);
+    list_remove (&file->elem);
+    palloc_free_page(file);
+  }
+}
+
+// Helpers
+static struct opened_file *
+find_file (int fd)
+{
+  struct thread *cur = thread_current();
+  struct list_elem *e;
+  for (e = list_begin (&cur->opened_files); e != list_end (&cur->opened_files);
+       e = list_next (e))
+    {
+      struct opened_file *file = list_entry (e, struct opened_file, elem);
+      if (file->fd == fd)
+        return file;
+    } 
+  return NULL;
 }

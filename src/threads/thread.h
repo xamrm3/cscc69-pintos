@@ -5,6 +5,7 @@
 #include <list.h>
 #include <stdint.h>
 #include "threads/synch.h"
+#include "filesys/file.h"
 
 /* States in a thread's life cycle. */
 enum thread_status
@@ -98,6 +99,9 @@ struct thread
     struct list_elem childrenelem;      /* List element for children list*/
     struct semaphore wait_sema;         /* Semaphore that waits for the child to terminate*/
 
+    struct list opened_files;           /* List of opened files*/
+    int free_fd;                        /* The next fd that is free to use*/
+
     /* Shared between thread.c and synch.c. */
     struct list_elem elem;              /* List element. */
 
@@ -108,6 +112,13 @@ struct thread
 
     /* Owned by thread.c. */
     unsigned magic;                     /* Detects stack overflow. */
+  };
+
+struct opened_file
+  {
+    int fd;
+    struct file *file;
+    struct list_elem elem;
   };
 
 /* If false (default), use round-robin scheduler.

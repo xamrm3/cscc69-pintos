@@ -4,6 +4,8 @@
 #include "userprog/gdt.h"
 #include "threads/interrupt.h"
 #include "threads/thread.h"
+#include "userprog/pagedir.h"
+#include "threads/vaddr.h"
 
 /* Number of page faults processed. */
 static long long page_fault_cnt;
@@ -135,6 +137,11 @@ page_fault (struct intr_frame *f)
      [IA32-v3a] 5.15 "Interrupt 14--Page Fault Exception
      (#PF)". */
   asm ("movl %%cr2, %0" : "=r" (fault_addr));
+
+  if (fault_addr == NULL || is_kernel_vaddr (fault_addr))
+    thread_exit (); 
+  if (pagedir_get_page(thread_current()->pagedir, fault_addr) == NULL)
+    thread_exit (); 
 
   /* Turn interrupts back on (they were only off so that we could
      be assured of reading CR2 before it changed). */

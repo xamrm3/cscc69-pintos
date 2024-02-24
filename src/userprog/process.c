@@ -147,6 +147,17 @@ process_exit (void)
   struct thread *cur = thread_current ();
   uint32_t *pd;
 
+  //close all files opened by current thread
+  // struct list_elem *e;
+  // for (e = list_begin (&cur->opened_files); e != list_end (&cur->opened_files);
+  //      e = list_next (e))
+  //   {
+  //     struct opened_file *file = list_entry (e, struct opened_file, elem);
+  //     file_close (file->file);
+  //     list_remove(&file->elem);
+  //   }
+
+  
   //Print the exit message - move to end of fn? still some stuff left so is it truly exited?
   if (cur->command != NULL)
     printf ("%s: exit(%d)\n", cur->command, cur->exit_status);
@@ -285,13 +296,23 @@ load (const char *file_name, void (**eip) (void), void **esp)
   token = strtok_r (fn_copy, " ", &save_ptr);
   // printf ("load: %s\n", token);
 
-  /* Open executable file. */
+  /* Open executable file, add it to current thread's list and deny writes */
   file = filesys_open (token);
+
+  struct opened_file *new_file = palloc_get_page (0);
+  new_file->fd = t->free_fd;
+  t->free_fd++;
+  new_file->file = file;
+  
+  if (new_file->file != NULL)
+    list_push_back (&t->opened_files, &new_file->elem);
+  
   if (file == NULL) 
     {
       printf ("load: %s: open failed\n", file_name);
       goto done; 
     }
+  file_deny_write(file);
 
   /* Read and verify executable header. */
   if (file_read (file, &ehdr, sizeof ehdr) != sizeof ehdr
