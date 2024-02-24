@@ -176,6 +176,7 @@ exec (const char *cmd_line)//some tests might not work until wait works
 static int
 wait (pid_t pid)
 {
+  printf ("wait: %d\n", pid);
   return process_wait(pid); //have to properly impliment
 }
 
@@ -215,7 +216,6 @@ open (const char *file)
   //can use list_back on non empty. use list_empty to check
   //track next free fd in thread since each thread has its own fds, init to 2
   //much faster and easier to do
-
   struct opened_file *new_file = palloc_get_page(0);
   struct thread *cur = thread_current();
   new_file->fd = cur->free_fd;
@@ -227,6 +227,7 @@ open (const char *file)
   if (new_file->file != NULL)
   {
     list_push_back (&cur->opened_files, &new_file->elem);
+    // printf ("opened %d\n", new_file->fd);
     return new_file->fd;
   }
   return -1;
@@ -308,6 +309,7 @@ write (int fd, const void *buffer, unsigned size)
     lock_acquire(&file_lock);
     num_written = file_write(file->file, buffer, size);
     lock_release(&file_lock);
+    // printf ("wrote %d to file %d\n", num_written, fd);
   }
   return num_written;
 }

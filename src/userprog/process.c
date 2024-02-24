@@ -138,10 +138,13 @@ process_wait (tid_t child_tid UNUSED)
   //use a sema to wait? sema for each thread? down here, up where?
   //wait until child terminates, sema up in process_exit?
   //if cur in process exit is child here then when it ups in exit down will continue here
-  
+  // printf ("waiting for child %d to exit\n", child_tid);
   //wait for the child to exit, signal its exiting and return its exit status
   sema_down (&child->wait_sema);
+  // printf ("between\n");
   sema_up (&child->exit_sema);
+  // printf ("done waiting for %d\n", child_tid);
+  list_remove (&child->childrenelem);
   return child->exit_status;
   //TEMP CHANGE
   // while(1){}
@@ -321,6 +324,7 @@ load (const char *file_name, void (**eip) (void), void **esp)
       printf ("load: %s: open failed\n", file_name);
       goto done; 
     }
+  // printf ("denying write on %d\n", new_file->fd);
   file_deny_write(file);
 
   /* Read and verify executable header. */
