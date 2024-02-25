@@ -138,6 +138,7 @@ page_fault (struct intr_frame *f)
      (#PF)". */
   asm ("movl %%cr2, %0" : "=r" (fault_addr));
 
+  /* Check if the fault was a result of accessing the incorrect memory */
   if (fault_addr == NULL || is_kernel_vaddr (fault_addr))
     thread_exit (); 
   if (pagedir_get_page(thread_current()->pagedir, fault_addr) == NULL)

@@ -8,9 +8,7 @@
 
 >> Fill in the names and email addresses of your group members.
 
-FirstName LastName <email@domain.example>
-FirstName LastName <email@domain.example>
-FirstName LastName <email@domain.example>
+Maxwell Rack <max.rack@mail.utoronto.ca>
 
 ---- PRELIMINARIES ----
 
@@ -21,6 +19,9 @@ FirstName LastName <email@domain.example>
 >> preparing your submission, other than the Pintos documentation, course
 >> text, lecture notes, and course staff.
 
+For understanding the differences between strtok and strtok_r
+https://www.geeksforgeeks.org/strtok-strtok_r-functions-c-examples/
+
                ARGUMENT PASSING
                ================
 
@@ -30,19 +31,48 @@ FirstName LastName <email@domain.example>
 >> `struct' member, global or static variable, `typedef', or
 >> enumeration.  Identify the purpose of each in 25 words or less.
 
+Added to struct thread
+char *command;  /* Name of the command this thread executes*/
+Note: this is not needed to complete argument passsing, but the
+value is set during it.
+
 ---- ALGORITHMS ----
 
 >> A2: Briefly describe how you implemented argument parsing.  How do
 >> you arrange for the elements of argv[] to be in the right order?
 >> How do you avoid overflowing the stack page?
 
+First, the file_name was added as an argument for setup_stack().
+From there, the arguments can be extracted from file_name in left to right order,
+and the list is traverses in reverse order so the arguments are pushed in right to 
+left order.
+Then the number of work aligns are calculated and pushed along with sentinels.
+Then, the argv pointers are pushed in reverse order, followed by argv and argc,
+ending with the return address.
+palloc_get_page() is used before the arguments are aquired to reserve space in the
+stack. 
+
 ---- RATIONALE ----
 
 >> A3: Why does Pintos implement strtok_r() but not strtok()?
 
+strtok_r() is safe to use when dealing with threads and interrupts.
+If there is an interrupt while strtok_r() is executing, the code can
+easily go back to what it was doing in strtok_r() after dealing with
+the interrupt. Seeing as interrupts can be called when needing to parse
+the arguments, strtok_r() is the much safer was to parse a string.
+
+
 >> A4: In Pintos, the kernel separates commands into a executable name
 >> and arguments.  In Unix-like systems, the shell does this
 >> separation.  Identify at least two advantages of the Unix approach.
+
+1. Separating in the shell allows the executable name and arguments to
+easily be passes to the kernel without the kernel having to do any work,
+which can result in the kernel being slightly more efficient.
+2. The separation makes more sense with the roles of the kernel and shell.
+The shell is what deals with the user and their inputs, while the kernel
+takes the inputs and deals with the relevant hardware to execute the input.
 
                  SYSTEM CALLS
                  ============
@@ -53,14 +83,57 @@ FirstName LastName <email@domain.example>
 >> `struct' member, global or static variable, `typedef', or
 >> enumeration.  Identify the purpose of each in 25 words or less.
 
+opened_file is a simple data structure used to keep a list for each
+thread containing all the files that the tread has opened.
+
+/* Data structure for an opened file */
+struct opened_file
+  {
+    int fd;                             /* The file descriptor */
+    struct file *file;                  /* The file */
+    struct list_elem elem;              /* The list element */
+  };
+
+Added to struct thread
+int exit_status;                    /* Exit status*/
+struct list children;               /* List of child threads*/
+struct list_elem childrenelem;      /* List element for children list*/
+struct semaphore wait_sema;         /* Semaphore that waits for the child to terminate*/
+struct list opened_files;           /* List of opened files*/
+int free_fd;                        /* The next fd that is free to use*/
+bool successful_load;               /* Whether the load was successful*/
+struct semaphore load_sema;         /* Semaphore that waits for the load to complete*/
+struct semaphore exit_sema;         /* Semaphore that waits to exit until parent is done */
+
+
 >> B2: Describe how file descriptors are associated with open files.
 >> Are file descriptors unique within the entire OS or just within a
 >> single process?
+
+Each thread keeps track of the next free fd that can be used to associated
+to a file in free_fd. free_fd is initialised to 2, and each time a file is 
+opened, its fd is set to free_fd and free_fd is increased.
+fds are only unique within a single process since free_fd is defined for
+each thread.
 
 ---- ALGORITHMS ----
 
 >> B3: Describe your code for reading and writing user data from the
 >> kernel.
+
+For both, the buffer is first checked to be valid and below PHYS_BASE.
+Read:
+If the fd == 0 then there is just a loop calling input_getc() until
+the correct number of bytes are read.
+Otherwise, the file to be read from is found and is read within a
+lock to prevent other threads from calling the filesys
+Write:
+First a buffer_limit of size 300 is set to split up input longer than
+a few hundred bytes.
+If the fd == 1 then putbuf() is called in a loop until there are less
+than buffer_limit bytes remaining, and then the remaining bytes are written.
+Otherwise, the file to write to is found and is written to within a lock 
+like with read.
 
 >> B4: Suppose a system call causes a full page (4,096 bytes) of data
 >> to be copied from user space into the kernel.  What is the least
@@ -69,8 +142,23 @@ FirstName LastName <email@domain.example>
 >> for a system call that only copies 2 bytes of data?  Is there room
 >> for improvement in these numbers, and how much?
 
+In load_segment(), install_page() is called in a loop, which calls
+pagedir_get_page(). In load_segment(), the more bytes that are read,
+the less executions of the loop there are.
+For a full page, the loop would only happen once since read_bytes at
+the end of the first loop would = 0, so only one inspection.
+Similarily, for 2 bytes read_bytes would = 0 at the end of the first
+loop, so only one inspection.
+As far as I can tell, there is no room for improvement.
+
 >> B5: Briefly describe your implementation of the "wait" system call
 >> and how it interacts with process termination.
+
+The wait system call simply calls process_wait().
+In process_wait(), the list of children for the current thread is searched
+to see if the tid that was passed is one of its children. If it is, a sema
+is used to wait for the child to finish. When the child terminates, the
+child is removed from the list and process_wait() returns the child's exit status.
 
 >> B6: Any access to user program memory at a user-specified address
 >> can fail due to a bad pointer value.  Such accesses must cause the
@@ -86,12 +174,26 @@ FirstName LastName <email@domain.example>
 >> paragraphs, describe the strategy or strategies you adopted for
 >> managing these issues.  Give an example.
 
+When a system call is executed, it first checks if the memory being
+accessed is valid or not. If it is invalid then the process exits.
+Otherwise is is able to continue where (in some cases) a lock will be
+aquired and then released when whatever function being called is done.
+When an error occurs, thread_exit() is called which deals with freeing
+all the resources associated with the thread.
+
 ---- SYNCHRONIZATION ----
 
 >> B7: The "exec" system call returns -1 if loading the new executable
 >> fails, so it cannot return before the new executable has completed
 >> loading.  How does your code ensure this?  How is the load
 >> success/failure status passed back to the thread that calls "exec"?
+
+When exec() is called, it calls process_execute(). In process_execute(),
+when the executable is loaded, a sema is used to wait for the load. This
+new process will eventually enter process_start(), where it will save if
+it loaded properly, and then increase the sema. Back in process_exectue(),
+the code continues and if the child process fails to load, TID_ERROR is
+returned.
 
 >> B8: Consider parent process P with child process C.  How do you
 >> ensure proper synchronization and avoid race conditions when P
@@ -100,16 +202,35 @@ FirstName LastName <email@domain.example>
 >> terminates without waiting, before C exits?  After C exits?  Are
 >> there any special cases?
 
+If P calls wait before C finishes, wait_sema forces P to wait for C
+to exit in process_wait. If P is called after C exits, exit_sema forces
+C to wait for P to call wait. 
+Since process_exit() is called by thread_exit(), eventually all the
+space used by the thread will be freed.
+
 ---- RATIONALE ----
 
 >> B9: Why did you choose to implement access to user memory from the
 >> kernel in the way that you did?
 
+check_below() checks that the memory being accessed is in user memory
+and that checks that the memory is actually mapped. Before any memory
+is accessed, check_below() is called to ensure it is user memory.
+
 >> B10: What advantages or disadvantages can you see to your design
 >> for file descriptors?
 
+The way I implemented fds is very space effieient as it only needs
+to keep track of the next available int, and is O(1) for getting a
+new fd. The disadvantage is that when a file is closed and the fd
+is no longer needed, that fd will never be used again and thus 
+new files will always get increasingly larger fds and never use a
+smaller free one.
+
 >> B11: The default tid_t to pid_t mapping is the identity mapping.
 >> If you changed it, what advantages are there to your approach?
+
+I did not change the mapping.
 
                SURVEY QUESTIONS
                ================

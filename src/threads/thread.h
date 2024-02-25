@@ -119,11 +119,12 @@ struct thread
     unsigned magic;                     /* Detects stack overflow. */
   };
 
+/* Data structure for an opened file */
 struct opened_file
   {
-    int fd;
-    struct file *file;
-    struct list_elem elem;
+    int fd;                             /* The file descriptor */
+    struct file *file;                  /* The file */
+    struct list_elem elem;              /* The list element */
   };
 
 /* If false (default), use round-robin scheduler.

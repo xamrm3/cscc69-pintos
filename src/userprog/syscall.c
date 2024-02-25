@@ -62,19 +62,6 @@ get_user (const uint8_t *uaddr)
        : "=&a" (result) : "m" (*uaddr));
   return result;
 }
- 
-/* Writes BYTE to user address UDST.
-   UDST must be below PHYS_BASE.
-   Returns true if successful, false if a segfault occurred. */
-static bool
-put_user (uint8_t *udst, uint8_t byte)
-{
-  check_below (udst);
-  int error_code;
-  asm ("movl $1f, %0; movb %b2, %1; 1:"
-       : "=&a" (error_code), "=m" (*udst) : "q" (byte));
-  return error_code != -1;
-}
 
 // have to check if USCR is below PHYS_BASE
 static void
@@ -96,16 +83,8 @@ syscall_handler (struct intr_frame *f UNUSED)
   int args[3];
 
   copy_in (&syscall_number, f->esp, sizeof syscall_number);
-  // printf ("syscall number: %u -- should be %u\n", syscall_number, SYS_WRITE);
 
   copy_in (args, (uint32_t *) f->esp + 1, sizeof *args * 3);
-  // printf ("fd: %d -- should be %d\n", args[0], STDOUT_FILENO);
-  // printf ("buffer: %p\n", args[1]);
-  // printf ("size: %d\n", args[2]);
-
-  //putbuf (args[1], args[2]);
-
-  //f->eax = args[2];
 
   switch (syscall_number) {
     case SYS_HALT: //0
@@ -166,22 +145,20 @@ exit (int status)
 }
 
 static pid_t
-exec (const char *cmd_line)//some tests might not work until wait works
+exec (const char *cmd_line)
 {
-  check_below (cmd_line); //bound-3 passes test but should fail
-  // printf ("exec: %s\n", cmd_line);
+  check_below (cmd_line);
   return process_execute (cmd_line);
 }
 
 static int
 wait (pid_t pid)
 {
-  printf ("wait: %d\n", pid);
-  return process_wait(pid); //have to properly impliment
+  return process_wait(pid);
 }
 
 static bool
-create (const char *file, unsigned initial_size) //create-empty doesnt complete?
+create (const char *file, unsigned initial_size)
 {
   check_below (file);
   bool success;
@@ -206,16 +183,6 @@ static int
 open (const char *file)
 {
   check_below (file);
-  //bool = filesys_open(file)
-  //if null then exit
-  //need to implement child stuff first -actually maybe no
-  //assosiate a fd with each opened file
-  //threads have list of files. files have to be associated with fd -> data struct of fd and file?
-  //first fd is 2. subsequent fds should be 3, 4, ...
-  //order files by fd, get last file, new life is last->fd + 1
-  //can use list_back on non empty. use list_empty to check
-  //track next free fd in thread since each thread has its own fds, init to 2
-  //much faster and easier to do
   struct opened_file *new_file = palloc_get_page(0);
   struct thread *cur = thread_current();
   new_file->fd = cur->free_fd;
@@ -227,7 +194,6 @@ open (const char *file)
   if (new_file->file != NULL)
   {
     list_push_back (&cur->opened_files, &new_file->elem);
-    // printf ("opened %d\n", new_file->fd);
     return new_file->fd;
   }
   return -1;
@@ -236,8 +202,6 @@ open (const char *file)
 static int
 filesize (int fd)
 {
-  //file_length(file) where file is associated with some fd
-  //have to have a way to find what file is associated with each fd
   struct opened_file *file = find_file (fd);
   int size;
   if (file == NULL)
@@ -258,16 +222,11 @@ read (int fd, void *buffer, unsigned size)
   {
     for (; num_read < size; num_read++)
     {
-      //char c = input_getc();
       input_getc();
-      //build a string with c and put it in buffer? how?
-      //input.c has its own buffer so maybe not? 
     }
   }
   else
   {
-    //get open file and use 
-    //num_read = file_read(file)
     struct opened_file *file = find_file (fd);
     if (file == NULL)
       return -1;
@@ -281,9 +240,6 @@ read (int fd, void *buffer, unsigned size)
 static int
 write (int fd, const void *buffer, unsigned size)
 {
-  // printf ("fd: %d\n", fd);
-  // printf ("buff: %p\n", buffer);
-
   check_below(buffer);
   unsigned buffer_limit = 300;
   int num_written = 0;
@@ -300,16 +256,12 @@ write (int fd, const void *buffer, unsigned size)
   }
   else
   {
-    // write to some other file fd
-    // get the file associated with fd
-    // written = file_write(file, buffer, size)
     struct opened_file *file = find_file (fd);
     if (file == NULL)
       return -1;
     lock_acquire(&file_lock);
     num_written = file_write(file->file, buffer, size);
     lock_release(&file_lock);
-    // printf ("wrote %d to file %d\n", num_written, fd);
   }
   return num_written;
 }
@@ -317,8 +269,6 @@ write (int fd, const void *buffer, unsigned size)
 static void
 seek (int fd, unsigned position)
 {
-  // get file associated with fd
-  // file_seek(file, position)
   struct opened_file *file = find_file (fd);
   if (file != NULL)
   {
@@ -331,9 +281,6 @@ seek (int fd, unsigned position)
 static unsigned
 tell (int fd)
 {
-  // get file associated with fd
-  //return file_tell(file)
-  //0 if there is none to read?
   struct opened_file *file = find_file (fd);
   int position = 0;
   if (file != NULL)
@@ -348,9 +295,6 @@ tell (int fd)
 static void
 close (int fd)
 {
-  //get file associated with fd
-  //file_close(file)
-  //deassociate fd with file?
   struct opened_file *file = find_file (fd);
   if (file != NULL)
   {

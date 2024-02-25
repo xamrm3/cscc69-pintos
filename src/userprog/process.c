@@ -110,17 +110,11 @@ start_process (void *file_name_)
 int
 process_wait (tid_t child_tid UNUSED) 
 {
-  //have to get some child thread? -- threads dont have children??
-  //find child with child_tid
-  //have list of child threads for current thread? where to initialize children?
-  //init in process_execute? - only place where a thread is made
-  //use sema or lock to wait?
-  
   struct thread *child;
   struct thread *cur = thread_current ();
   
-  struct list_elem *e;
   // search for the child
+  struct list_elem *e;
   for (e = list_begin (&cur->children); e != list_end (&cur->children);
         e = list_next (e))
     {
@@ -135,20 +129,15 @@ process_wait (tid_t child_tid UNUSED)
   if (e == list_end(&cur->children))
     return -1;
 
-  //use a sema to wait? sema for each thread? down here, up where?
-  //wait until child terminates, sema up in process_exit?
-  //if cur in process exit is child here then when it ups in exit down will continue here
-  // printf ("waiting for child %d to exit\n", child_tid);
-  //wait for the child to exit, signal its exiting and return its exit status
+  //Wait for the child to exit if it hasn't already
   sema_down (&child->wait_sema);
-  // printf ("between\n");
+  
+  //Let the child exit
   sema_up (&child->exit_sema);
-  // printf ("done waiting for %d\n", child_tid);
+
+  //Remove the child from the parent's children list
   list_remove (&child->childrenelem);
   return child->exit_status;
-  //TEMP CHANGE
-  // while(1){}
-  // return -1;
 }
 
 /* Free the current process's resources. */
@@ -157,24 +146,15 @@ process_exit (void)
 {
   struct thread *cur = thread_current ();
   uint32_t *pd;
-
-  //close all files opened by current thread
-  // struct list_elem *e;
-  // for (e = list_begin (&cur->opened_files); e != list_end (&cur->opened_files);
-  //      e = list_next (e))
-  //   {
-  //     struct opened_file *file = list_entry (e, struct opened_file, elem);
-  //     file_close (file->file);
-  //     list_remove(&file->elem);
-  //   }
-
   
-  //Print the exit message - move to end of fn? still some stuff left so is it truly exited?
+  //Print the exit message
   if (cur->command != NULL)
     printf ("%s: exit(%d)\n", cur->command, cur->exit_status);
   
-  //parent process can go, exit when its done
+  //Let the parent process finish waiting
   sema_up (&cur->wait_sema);
+
+  //Wait for the parent to exit if it hasn't already
   sema_down (&cur->exit_sema);
 
   /* Destroy the current process's page directory and switch back
@@ -306,7 +286,6 @@ load (const char *file_name, void (**eip) (void), void **esp)
     return TID_ERROR;
   strlcpy (fn_copy, file_name, PGSIZE);
   token = strtok_r (fn_copy, " ", &save_ptr);
-  // printf ("load: %s\n", token);
 
   /* Open executable file, add it to current thread's list and deny writes */
   file = filesys_open (token);
@@ -324,7 +303,8 @@ load (const char *file_name, void (**eip) (void), void **esp)
       printf ("load: %s: open failed\n", file_name);
       goto done; 
     }
-  // printf ("denying write on %d\n", new_file->fd);
+
+  //Deny writing to the opened executable file
   file_deny_write(file);
 
   /* Read and verify executable header. */
@@ -566,16 +546,8 @@ setup_stack (void **esp, const char *file_name)
         
         //cast char pointer for esp to easily manipulate it
         char* charEsp = (char*)*esp;
-        //*esp = PHYS_BASE - 32; //TEMP CHANGE - need to properly set up stack
-        //need to push to stack
-        //memset(*esp+4, 1, 1) ex. to set argc for args none
-        //might need to add more arguments to pass in data
-        //hex_dump((uintptr_t)PHYS_BASE-32, *esp, 32, true) to see representation of stack
 
-
-        //first push onto stack content of tokens in right to left order (doesnt really matter but do for consistency)
-        //right to left -> last index to first index
-        //use strlcpy since it will do auto null terminator?
+        //first push onto stack content of tokens in right to left order
         int tokens_len = 0;
         int token_len = 0;
         for (int i=idx-1 ; i>=0; i--)
