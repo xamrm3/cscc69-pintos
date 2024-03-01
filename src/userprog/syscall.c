@@ -12,6 +12,7 @@
 #include "filesys/file.h"
 #include "threads/synch.h"
 #include "threads/palloc.h"
+#include "threads/malloc.h"
 
 static void syscall_handler (struct intr_frame *);
 static void check_below (const void *);
@@ -183,19 +184,22 @@ static int
 open (const char *file)
 {
   check_below (file);
-  struct opened_file *new_file = palloc_get_page(0);
+  struct opened_file *new_file = malloc(sizeof(struct opened_file));
+
   struct thread *cur = thread_current();
+  lock_acquire(&file_lock);
+
   new_file->fd = cur->free_fd;
   cur->free_fd++;
-  lock_acquire(&file_lock);
   new_file->file = filesys_open(file);
-  lock_release(&file_lock);
 
   if (new_file->file != NULL)
   {
     list_push_back (&cur->opened_files, &new_file->elem);
+    lock_release(&file_lock);
     return new_file->fd;
   }
+  lock_release(&file_lock);
   return -1;
 }
 
@@ -216,7 +220,6 @@ static int
 read (int fd, void *buffer, unsigned size)
 {
   check_below (buffer);
-  
   unsigned num_read = 0;
   if (fd == 0)
   {
@@ -302,7 +305,7 @@ close (int fd)
     file_close(file->file);
     lock_release(&file_lock);
     list_remove (&file->elem);
-    palloc_free_page(file);
+    free(file);
   }
 }
 
