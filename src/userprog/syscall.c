@@ -266,6 +266,7 @@ write (int fd, const void *buffer, unsigned size)
     num_written = file_write(file->file, buffer, size);
     lock_release(&file_lock);
   }
+  // printf("***num written %d\n", num_written);
   return num_written;
 }
 
