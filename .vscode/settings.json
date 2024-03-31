@@ -2,6 +2,8 @@
   "files.associations": {
     "thread.h": "c",
     "synch.h": "c",
-    "vaddr.h": "c"
+    "vaddr.h": "c",
+    "block.h": "c",
+    "stdbool.h": "c"
   }
 }

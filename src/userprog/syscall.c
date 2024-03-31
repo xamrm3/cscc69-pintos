@@ -29,6 +29,12 @@ static int write (int, const void *, unsigned);
 static void seek (int, unsigned);
 static unsigned tell (int);
 static void close (int);
+static bool chdir (const char *);
+static bool mkdir (const char *);
+static bool readdir (int, char *);
+static bool isdir (int);
+static int inumber (int);
+
 static struct opened_file *find_file (int);
 
 static struct lock file_lock;
@@ -126,7 +132,23 @@ syscall_handler (struct intr_frame *f UNUSED)
       break;
     case SYS_CLOSE: //12
       close (args[0]);
-    break;
+      break;
+    //skip mapping 13 and 14
+    case SYS_CHDIR: //15
+      f->eax = chdir ((const char *) args[0]);
+      break;
+    case SYS_MKDIR: //16
+      f->eax = mkdir ((const char *) args[0]);
+      break;
+    case SYS_READDIR: //17
+      f->eax = readdir (args[0], (char *) args[1]);
+      break;
+    case SYS_ISDIR: //18
+      f->eax = isdir (args[0]);
+      break;
+    case SYS_INUMBER: //19
+      f->eax = inumber (args[0]);
+      break;
   }
 }
 
