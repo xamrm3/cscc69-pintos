@@ -55,6 +55,8 @@ process_execute (const char *file_name)
       if (!c->successful_load)
         tid = TID_ERROR;
     }
+    //TODO set up path
+    //set the initial process's path in init?
   }
   return tid;
 }

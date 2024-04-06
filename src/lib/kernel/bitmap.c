@@ -344,7 +344,10 @@ bitmap_read (struct bitmap *b, struct file *file)
   if (b->bit_cnt > 0) 
     {
       off_t size = byte_cnt (b->bit_cnt);
-      success = file_read_at (file, b->bits, size, 0) == size;
+      off_t read = file_read_at (file, b->bits, size, 0);
+      success = read == size;
+      // if (!success)
+      //   printf("file_read_at failed. got %d expected %d\n", read, size);
       b->bits[elem_cnt (b->bit_cnt) - 1] &= last_mask (b);
     }
   return success;
@@ -356,7 +359,9 @@ bool
 bitmap_write (const struct bitmap *b, struct file *file)
 {
   off_t size = byte_cnt (b->bit_cnt);
-  return file_write_at (file, b->bits, size, 0) == size;
+  off_t temp = file_write_at (file, b->bits, size, 0);
+  // printf("returned %d, should be %d\n", temp, size);
+  return temp == size;
 }
 #endif /* FILESYS */
 

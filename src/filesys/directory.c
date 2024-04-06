@@ -26,7 +26,7 @@ struct dir_entry
 bool
 dir_create (block_sector_t sector, size_t entry_cnt)
 {
-  return inode_create (sector, entry_cnt * sizeof (struct dir_entry));
+  return inode_create (sector, entry_cnt * sizeof (struct dir_entry), true);
 }
 
 /* Opens and returns the directory for the given INODE, of which
@@ -39,6 +39,9 @@ dir_open (struct inode *inode)
     {
       dir->inode = inode;
       dir->pos = 0;
+      struct dir_entry e2;
+      inode_read_at (dir->inode, &e2, sizeof e2, 0);
+      // printf ("open - dir %p in use %d e.name %s\n", dir, e2.in_use, e2.name);
       return dir;
     }
   else
@@ -69,6 +72,10 @@ dir_reopen (struct dir *dir)
 void
 dir_close (struct dir *dir) 
 {
+  struct dir_entry e2;
+  inode_read_at (dir->inode, &e2, sizeof e2, 0);
+  // printf ("dir_close - dir %p in use %d e.name %s\n", dir, e2.in_use, e2.name);
+    
   if (dir != NULL)
     {
       inode_close (dir->inode);
@@ -97,10 +104,13 @@ lookup (const struct dir *dir, const char *name,
   
   ASSERT (dir != NULL);
   ASSERT (name != NULL);
-
+  // printf ("lookup dir %p name %s\n", dir, name);
+  
   for (ofs = 0; inode_read_at (dir->inode, &e, sizeof e, ofs) == sizeof e;
        ofs += sizeof e) 
-    if (e.in_use && !strcmp (name, e.name)) 
+    {
+      // printf ("in use %d name %s e.name %s off %d\n", e.in_use, name, e.name, ofs);
+      if (e.in_use && !strcmp (name, e.name)) 
       {
         if (ep != NULL)
           *ep = e;
@@ -108,6 +118,7 @@ lookup (const struct dir *dir, const char *name,
           *ofsp = ofs;
         return true;
       }
+    }
   return false;
 }
 
@@ -120,6 +131,7 @@ dir_lookup (const struct dir *dir, const char *name,
             struct inode **inode) 
 {
   struct dir_entry e;
+  // printf ("dir_lookup dir %p name %s\n", dir, name);
 
   ASSERT (dir != NULL);
   ASSERT (name != NULL);
@@ -128,7 +140,6 @@ dir_lookup (const struct dir *dir, const char *name,
     *inode = inode_open (e.inode_sector);
   else
     *inode = NULL;
-
   return *inode != NULL;
 }
 
@@ -147,7 +158,7 @@ dir_add (struct dir *dir, const char *name, block_sector_t inode_sector)
 
   ASSERT (dir != NULL);
   ASSERT (name != NULL);
-
+  // printf ("dir_add dir %p sector %d name %s\n", dir, inode_sector, name);
   /* Check NAME for validity. */
   if (*name == '\0' || strlen (name) > NAME_MAX)
     return false;
@@ -173,6 +184,11 @@ dir_add (struct dir *dir, const char *name, block_sector_t inode_sector)
   strlcpy (e.name, name, sizeof e.name);
   e.inode_sector = inode_sector;
   success = inode_write_at (dir->inode, &e, sizeof e, ofs) == sizeof e;
+  // printf ("added off %d\n", ofs);
+
+  struct dir_entry e2;
+  inode_read_at (dir->inode, &e2, sizeof e2, 0);
+  // printf ("add - dir %p in use %d name %s e.name %s\n", dir, e2.in_use, name, e2.name);
 
  done:
   return success;

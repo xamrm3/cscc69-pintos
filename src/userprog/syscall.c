@@ -36,6 +36,7 @@ static bool isdir (int);
 static int inumber (int);
 
 static struct opened_file *find_file (int);
+static char *rel_to_abs_path (const char *);
 
 static struct lock file_lock;
 
@@ -332,6 +333,47 @@ close (int fd)
   }
 }
 
+static bool
+chdir (const char *dir)
+{
+  check_below (dir);
+  return false;
+}
+
+static bool
+mkdir (const char *dir)
+{
+  check_below (dir);
+  return false;
+}
+
+static bool
+readdir (int fd, char *name)
+{
+  struct opened_file *file = find_file (fd);
+  if (file == NULL)
+    return false;
+  return false;
+}
+
+static bool
+isdir (int fd)
+{
+  struct opened_file *file = find_file (fd);
+  if (file == NULL)
+    return false;
+  return false;
+}
+
+static int
+inumber (int fd)
+{
+  struct opened_file *file = find_file (fd);
+  if (file == NULL)
+    return -1;
+  return -1;
+}
+
 // Helpers
 static struct opened_file *
 find_file (int fd)
@@ -346,4 +388,68 @@ find_file (int fd)
         return file;
     } 
   return NULL;
+}
+
+/* Translates the relative path into an absolute path*/
+static char *
+rel_to_abs_path (const char *rel_path)
+{
+  //check if the ralative path is an absolute path
+  if (rel_path[0] == '/')
+    return (char *) rel_path;
+
+  char *token, *save_ptr;
+  
+  //get tokens of rel_path 
+  char *rel_path_copy = (char *) malloc (sizeof(char) * 100); //idk how much space to give so start with 100 chars
+  char **rel_path_tokens = (char **) malloc (sizeof(char *) * 100);
+  int rel_idx = 0;
+
+  strlcpy (rel_path_copy, rel_path, strlen(rel_path) + 1);
+  for(token = strtok_r(rel_path_copy, "/", &save_ptr); token != NULL; 
+      token = strtok_r(NULL, "/", &save_ptr))
+  {
+    rel_path_tokens[rel_idx] = token;
+    rel_idx++;
+  }
+
+  //get tokens of current thready path
+  char *cur_path_copy = (char *) malloc (sizeof(char) * 100);
+  char **cur_path_tokens = (char **) malloc (sizeof(char *) * 100);
+  int cur_idx = 0;
+
+  strlcpy (cur_path_copy, thread_current()->abs_path, strlen(thread_current()->abs_path) + 1);
+  for(token = strtok_r(cur_path_copy, "/", &save_ptr); token != NULL;
+      token = strtok_r(NULL, "/", &save_ptr))
+  {
+    cur_path_tokens[cur_idx] = token;
+    cur_idx++;
+  }
+
+  //rel_idx and cur_idx are now length of each respective tokens
+
+  //build the absolute path tokens by adding rel_path_copy to end of cur_path_copy
+  for (int i=0; i<rel_idx; i++)
+  {
+    if (strcmp(rel_path_tokens[i], "..") == 0)
+    {
+      cur_idx--;
+      if (cur_idx < 0)
+        return NULL;
+    }
+    else if (strcmp(rel_path_tokens[i], ".") != 0)
+    {
+      cur_path_tokens[cur_idx] = rel_path_tokens[i];
+      cur_idx++;
+    }
+  }
+
+  //build the absolute path
+  char *abs_path = (char *) malloc (sizeof(char) * cur_idx);
+  for (int i=0; i<cur_idx; i++)
+  {
+    strlcat (abs_path, "/", strlen(abs_path) + strlen("/") + 1);
+    strlcat (abs_path, cur_path_tokens[i], strlen(abs_path) + strlen(cur_path_tokens[i]) + 1);
+  }
+  return abs_path;
 }

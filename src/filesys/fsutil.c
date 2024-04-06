@@ -90,9 +90,11 @@ fsutil_extract (char **argv UNUSED)
 
   printf ("Extracting ustar archive from scratch device "
           "into file system...\n");
-
+  int temp = 0;
   for (;;)
     {
+      // printf ("fsutil %d\n", temp);
+      temp++;
       const char *file_name;
       const char *error;
       enum ustar_type type;
