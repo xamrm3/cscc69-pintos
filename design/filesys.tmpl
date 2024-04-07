@@ -8,9 +8,7 @@
 
 >> Fill in the names and email addresses of your group members.
 
-FirstName LastName <email@domain.example>
-FirstName LastName <email@domain.example>
-FirstName LastName <email@domain.example>
+Maxwell Rack <max.rack@mail.utoronto.ca>
 
 ---- PRELIMINARIES ----
 
@@ -30,13 +28,53 @@ FirstName LastName <email@domain.example>
 >> `struct' member, global or static variable, `typedef', or
 >> enumeration.  Identify the purpose of each in 25 words or less.
 
+in inode.c
+
+/* Number of pointers per block */
+#define NUM_DIRECT 123
+
+struct inode_disk
+  {
+    off_t length;                       /* File size in bytes. */
+    unsigned magic;                     /* Magic number. */
+    block_sector_t block[125];          //First 123 are direct blocks, next is indirect, next is double indirect
+    bool is_dir;                        /* Is the inode_disk a directory?*/
+  };
+
+//these structs are the same except for names for code clarity
+//struct that holds 128 block pointers
+struct indirect_block_struct
+{
+  block_sector_t indirect_blocks[128];
+};
+
+//struct that holds 128 block pointers
+struct double_indirect_block_struct
+{
+  block_sector_t double_indirect_blocks[128];
+};
+
+in struct inode
+struct lock inode_lock;             /* Lock for inode operations*/
+
+
 >> A2: What is the maximum size of a file supported by your inode
 >> structure?  Show your work.
+
+123 direct pointers => 123 * 512 bytes = 62976 bytes = 61.5 kb
+1 indirect pointer => 128 * 512 bytes = 65536 bytes = 64 kb
+1 doublt indirect pointer => 128 * 128 * 512 = 8388608 bytes = 8 MB
+Maximum file size = 8517120 bytes = ~8.12 MB
+
 
 ---- SYNCHRONIZATION ----
 
 >> A3: Explain how your code avoids a race if two processes attempt to
 >> extend a file at the same time.
+
+Each inode has a lock associated with it that is aquired when inode_write_at
+is called. This prevents 2 processes from growing the file at the same time.
+
 
 >> A4: Suppose processes A and B both have file F open, both
 >> positioned at end-of-file.  If A reads and B writes F at the same
@@ -45,12 +83,20 @@ FirstName LastName <email@domain.example>
 >> nonzero data, A is not allowed to see all zeros.  Explain how your
 >> code avoids this race.
 
+Because of the inode lock, A will either read all of none of what B
+writes. If A aquires the lock first, it will read nothing. If B 
+aquires it first, A will eventually read what B wrote.
+
 >> A5: Explain how your synchronization design provides "fairness".
 >> File access is "fair" if readers cannot indefinitely block writers
 >> or vice versa.  That is, many processes reading from a file cannot
 >> prevent forever another process from writing the file, and many
 >> processes writing to a file cannot prevent another process forever
 >> from reading the file.
+
+Processes release the inode lock when they are done reading/writing,
+so other readers/writers only need to wait until that process is done,
+which in both cases takes a finite amount of time.
 
 ---- RATIONALE ----
 
@@ -59,6 +105,11 @@ FirstName LastName <email@domain.example>
 >> indirect blocks?  If not, why did you choose an alternative inode
 >> structure, and what advantages and disadvantages does your
 >> structure have, compared to a multilevel index?
+
+My inode structure is a multilevel index. I chose this structure as 
+it made the most intutative sense to me and would allow my code to
+for dealing with the indirects to be more similar/consistent with
+the rest of my code, along with being able to reuse portions of it.
 
                 SUBDIRECTORIES
                 ==============
@@ -69,10 +120,26 @@ FirstName LastName <email@domain.example>
 >> `struct' member, global or static variable, `typedef', or
 >> enumeration.  Identify the purpose of each in 25 words or less.
 
+in thread.h
+in thread struct
+char *abs_path;                     /* The absolute path */
+bool removed;                       /* True if the process is in a file that has been removed*/
+
+in opened_file
+bool is_dir;                        /* Is this file a directory?*/
+
 ---- ALGORITHMS ----
 
 >> B2: Describe your code for traversing a user-specified path.  How
 >> do traversals of absolute and relative paths differ?
+
+When a path is given to a system call, it is assumed to be a relative
+path and passed to rel_to_abs_path to translate it into an absolute 
+path, using the abs_path from the current thread to fill in the missing
+parts, along with removing any . or .. in the specified path. From there 
+(with small variations depending on the syscall) the path is traversed by 
+checking if each step is a valid directory in the path and returns if not.
+After that, the path is used in whatever way is needed. 
 
 ---- SYNCHRONIZATION ----
 
@@ -81,15 +148,34 @@ FirstName LastName <email@domain.example>
 >> should succeed, as should only one of two simultaneous attempts to
 >> create a file with the same name, and so on.
 
+All operations that have to do with files and the file system aquire a 
+lock before creation, removal etc. This will result in one of the 
+attempts succeeding while the others will fail once they aquire the lock.
+
 >> B5: Does your implementation allow a directory to be removed if it
 >> is open by a process or if it is in use as a process's current
 >> working directory?  If so, what happens to that process's future
 >> file system operations?  If not, how do you prevent it?
 
+I allow a directory to be removed if it is currently being used. When
+the process is in the dir and it removes it, removed is set to true,
+which prevents it from doing any operations while in that directory. 
+When chdir is used, removed is set back to false allowing the process
+to continue operations.
+
 ---- RATIONALE ----
 
 >> B6: Explain why you chose to represent the current directory of a
 >> process the way you did.
+
+I chose to represent the current directory as the absolute path as it 
+was the most versatile option. This way the path contained the current
+and parent directory, along with all previous directories. This makes
+it very easy to check if a directory in a path is actually valid. 
+Additionally, representing it this way as a string allowed me to use
+strtok_r which makes verifying the path very easy, along with dealing 
+with file names like "a//b".
+
 
 
                SURVEY QUESTIONS

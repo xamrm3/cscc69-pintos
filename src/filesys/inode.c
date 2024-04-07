@@ -13,29 +13,18 @@
 
 /* Number of pointers per block */
 #define NUM_DIRECT 123
-#define NUM_INDIRECT 1
-#define NUM_DOUBLE_INDIRECT 1
 
 /* On-disk inode.
    Must be exactly BLOCK_SECTOR_SIZE bytes long. */
 struct inode_disk
   {
-    //start not needed? have pointers so can just get it easily
-    // need to change everything that uses start
-    //block_sector_t start;               /* First data sector. */
     off_t length;                       /* File size in bytes. */
     unsigned magic;                     /* Magic number. */
-
-    //need direct blocks, indirect and double indirect
-    //123 direct, 1 indirect, 1 double? or 122/2/1?
-    
-    //First 123 are direct blocks, next is indirect, next is double indirect
-    block_sector_t block[125];
-
-    //something so signal if this is a dir? need to free a byte
-    bool is_dir;  //maybe change
+    block_sector_t block[125];          //First 123 are direct blocks, next is indirect, next is double indirect
+    bool is_dir;                        /* Is the inode_disk a directory?*/
   };
 
+//these structs are the same except for names for code clarity
 //struct that holds 128 block pointers
 struct indirect_block_struct
 {
@@ -145,9 +134,7 @@ allocate_indirect_block (block_sector_t *sector, int num_sectors)
 {
   struct indirect_block_struct *indirect_block = NULL;
   bool success = false;
-  
-  // ASSERT(num_sectors > 0);
-    
+      
   indirect_block = calloc (1, sizeof *indirect_block);
   if (indirect_block != NULL)
   {
@@ -174,8 +161,6 @@ allocate_double_indirect_block (block_sector_t *sector, int num_sectors)
 {
   struct double_indirect_block_struct *double_indirect_block = NULL;
   bool success = false;
-
-  // ASSERT(num_sectors > 0);
 
   double_indirect_block = calloc (1, sizeof *double_indirect_block);
   if (double_indirect_block != NULL)
