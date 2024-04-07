@@ -632,7 +632,7 @@ inode_grow (struct inode_disk *data, block_sector_t *sector, off_t new_length)
   int double_indirect_sectors = sectors;
 
   //check if double indirect was ever used
-  if (data->block[NUM_DIRECT + 1] == 0)
+  if (data->block[NUM_DIRECT + 1] == *sector)
     allocate_double_indirect_block (&data->block[NUM_DIRECT + 1], double_indirect_sectors);
   else
   {

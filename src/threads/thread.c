@@ -474,7 +474,7 @@ init_thread (struct thread *t, const char *name, int priority)
   sema_init (&t->load_sema, 0);
   sema_init (&t->exit_sema, 0);
 
-  t->abs_path = NULL;
+  t->abs_path = "/"; //initial path is root
 
   old_level = intr_disable ();
   list_push_back (&all_list, &t->allelem);

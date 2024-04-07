@@ -54,9 +54,8 @@ process_execute (const char *file_name)
       sema_down(&c->load_sema);
       if (!c->successful_load)
         tid = TID_ERROR;
+      c->abs_path = thread_current()->abs_path;
     }
-    //TODO set up path
-    //set the initial process's path in init?
   }
   return tid;
 }

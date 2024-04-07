@@ -4,6 +4,7 @@
     "synch.h": "c",
     "vaddr.h": "c",
     "block.h": "c",
-    "stdbool.h": "c"
+    "stdbool.h": "c",
+    "malloc.h": "c"
   }
 }

@@ -129,6 +129,7 @@ struct opened_file
     int fd;                             /* The file descriptor */
     struct file *file;                  /* The file */
     struct list_elem elem;              /* The list element */
+    bool is_dir;                        /* Is this file a directory?*/
   };
 
 /* If false (default), use round-robin scheduler.

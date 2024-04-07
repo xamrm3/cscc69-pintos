@@ -359,7 +359,6 @@ strlcat (char *dst, const char *src, size_t size)
 
   ASSERT (dst != NULL);
   ASSERT (src != NULL);
-
   src_len = strlen (src);
   dst_len = strlen (dst);
   if (size > 0 && dst_len < size) 
