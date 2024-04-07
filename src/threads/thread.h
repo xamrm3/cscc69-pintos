@@ -108,8 +108,7 @@ struct thread
     struct semaphore exit_sema;         /* Semaphore that waits to exit until parent is done */
 
     char *abs_path;                     /* The absolute path */
-    char *rel_path;
-    //pointer to parent dir?
+    bool removed;                       /* True if the process is in a file that has been removed*/
 
     /* Shared between thread.c and synch.c. */
     struct list_elem elem;              /* List element. */

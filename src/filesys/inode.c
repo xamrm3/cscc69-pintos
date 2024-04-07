@@ -83,7 +83,6 @@ byte_to_sector (const struct inode *inode, off_t pos)
     if (pos < NUM_DIRECT)
     {
       block_sector = inode->data.block[pos];
-      // printf("direct block %d\n", block_sector);
     }
     else if (pos < NUM_DIRECT + 128)
     {
@@ -211,7 +210,7 @@ inode_create (block_sector_t sector, off_t length, bool is_dir)
   bool success = false;
 
   ASSERT (length >= 0);
-  // printf("create sector %d length %d\n", sector, length);  
+
   /* If this assertion fails, the inode structure is not exactly
      one sector in size, and you should fix that. */
   ASSERT (sizeof *disk_inode == BLOCK_SECTOR_SIZE);
@@ -229,69 +228,35 @@ inode_create (block_sector_t sector, off_t length, bool is_dir)
       disk_inode->magic = INODE_MAGIC;
       disk_inode->is_dir = is_dir;
 
-      //dont need free_map_allocate as it looks for consecutive
-      //probably still need block_write
-      //need to figure out where the sectors are, inf just direct or if in indirect, 2indirect
-
       //initially set blocks to sector. usefull for close to know if block has been allocated since it would be sector
       for (int i=0; i<125; i++)
         disk_inode->block[i] = sector;
 
       if (sectors > 0)
       {
-        // printf ("sectors %d\n", sectors);
         //determine how many direct sectors will be needed
         int direct_sectors = sectors > NUM_DIRECT ? NUM_DIRECT : sectors;
-        // printf ("direct sectors %d\n", direct_sectors);
+
         //allocate space for direct blocks
         for (int i = 0; i < direct_sectors; i++)
         {
-          // disk_inode->block[i] = sector;
-          // printf ("direct sector %d\n", i);
           allocate_block(&disk_inode->block[i]);
-          // printf ("direct sector %d\n", i);
         }
         //how many sectors left over after doing direct blocks
         sectors -= direct_sectors;
-        // printf("done direct\n");
-        // if (sectors == 0){
-        //   // printf("only direct %d\n", direct_sectors);
-        //   printf ("direct %d - writing sector %d length %d size %d\n", direct_sectors, sector, disk_inode->length, sizeof disk_inode);
-        //   block_write (fs_device, sector, disk_inode);
-        //   free (disk_inode);
-        //   // struct inode_disk *test = calloc (1, sizeof *test);
-        //   // block_read (fs_device, sector, test);
-        //   // printf ("read sector %d length %d\n", sector, test->length);
-        //   // free (test);
-
-        //   return true;
-        // }
 
         //determine how many indirect sectors will be needed
         int indirect_sectors = sectors > 128 ? 128 : sectors;
-        // printf ("indirect sector %d\n", disk_inode->block[NUM_DIRECT]);
         if (indirect_sectors != 0)
           allocate_indirect_block(&disk_inode->block[NUM_DIRECT], indirect_sectors);
-        // printf ("indirect sector %d\n", disk_inode->block[NUM_DIRECT]);
 
         //how many sectors left over after doing indirect blocks
         sectors -= indirect_sectors;
-        // printf("done indirect\n");
-        // if (sectors == 0){
-        //   // printf("direct and indirect %d\n", direct_sectors+indirect_sectors);
-        //   block_write (fs_device, sector, disk_inode);
-        //   free (disk_inode);
-        //   return true;
-        // }
 
         //remaining sectors are double indirect sectors
         int double_indirect_sectors = sectors;
-        // printf ("double indirect sectors %d\n", double_indirect_sectors);
-        // printf ("double indirect sector %d\n", disk_inode->block[NUM_DIRECT + 1]);
         if (double_indirect_sectors != 0)
           allocate_double_indirect_block(&disk_inode->block[NUM_DIRECT + 1], double_indirect_sectors);
-        // printf ("double indirect sector %d\n", disk_inode->block[NUM_DIRECT + 1]);
-        // printf ("end - writing sector %d length %d size %d\n", sector, disk_inode->length, sizeof disk_inode);
       }
       block_write (fs_device, sector, disk_inode);
       success = true;
@@ -334,7 +299,6 @@ inode_open (block_sector_t sector)
   inode->removed = false;
   lock_init (&inode->inode_lock);
   block_read (fs_device, inode->sector, &inode->data);
-  // printf ("open sector %d length %d\n", sector, inode->data.length);
   return inode;
 }
 
@@ -342,7 +306,6 @@ inode_open (block_sector_t sector)
 struct inode *
 inode_reopen (struct inode *inode)
 {
-  // printf ("reopen sector %d length %d\n", inode->sector, inode->data.length);
   if (inode != NULL)
     inode->open_cnt++;
   return inode;
@@ -366,14 +329,9 @@ inode_close (struct inode *inode)
     return;
   
   //writes the inode to the disk
-  // lock_acquire (&inode->inode_lock);
-  // if (inode->sector != 1) 
-  // struct dir_entry e2;
-  // inode_read_at (inode, &e2, sizeof e2, 0);
-  // printf ("close - in use %d e.name %s\n", e2.in_use, e2.name);
+  // lock_acquire (&inode->inode_lock); lock causing problems
   block_write (fs_device, inode->sector, &inode->data);
 
-  // printf ("close sector %d length %d open_cnt %d\n", inode->sector, inode->data.length, inode->open_cnt);
   /* Release resources if this was the last opener. */
   if (--inode->open_cnt == 0)
     {
@@ -390,15 +348,12 @@ inode_close (struct inode *inode)
           //free direct blocks
           for (int i = 0; i < NUM_DIRECT; i++)
           {
-            // printf ("free direct %d\n", inode->data.block[i]);
             if (inode->data.block[i] == sector) //have reached block that wasn't allocated
               break;
             free_map_release (inode->data.block[i], 1);
           }
 
           //free indirect blocks
-          // printf ("sector %d\n", sector);
-          // printf ("free indirect %d\n", inode->data.block[NUM_DIRECT]);
           if (inode->data.block[NUM_DIRECT] != sector)
           {
             struct indirect_block_struct *indirect_block = calloc(1, sizeof *indirect_block);
@@ -414,7 +369,6 @@ inode_close (struct inode *inode)
           }
           
           //free double indirect blocks
-          // printf ("free double indirect %d\n", inode->data.block[NUM_DIRECT + 1]);
           if (inode->data.block[NUM_DIRECT + 1] != sector)
           {
             struct double_indirect_block_struct *double_indirect_block = calloc(1, sizeof *double_indirect_block);
@@ -437,13 +391,10 @@ inode_close (struct inode *inode)
             free(double_indirect_block);
             free_map_release (inode->data.block[NUM_DIRECT + 1], 1);
           }
-          // free_map_release (inode->data.block[NUM_DIRECT + 1], 1);
         }
-        // printf ("done if\n");
       // lock_release (&inode->inode_lock);
       free (inode); 
     }
-    // printf ("done close\n");
 }
 
 /* Marks INODE to be deleted when it is closed by the last caller who
@@ -464,12 +415,10 @@ inode_read_at (struct inode *inode, void *buffer_, off_t size, off_t offset)
   uint8_t *buffer = buffer_;
   off_t bytes_read = 0;
   uint8_t *bounce = NULL;
-  // printf("read sector %d size %d offset %d\n", inode->sector, size, offset);
 
   lock_acquire (&inode->inode_lock);
   while (size > 0) 
     {
-      // printf ("inode_read_at: size: %d, offset: %d\n", (int) size, (int) offset);
       /* Disk sector to read, starting byte offset within sector. */
       block_sector_t sector_idx = byte_to_sector (inode, offset);
       int sector_ofs = offset % BLOCK_SECTOR_SIZE;
@@ -481,8 +430,6 @@ inode_read_at (struct inode *inode, void *buffer_, off_t size, off_t offset)
 
       /* Number of bytes to actually copy out of this sector. */
       int chunk_size = size < min_left ? size : min_left;
-      //chunk should be 512 -> size < min_left. sector left should be 512
-      // printf("inode left: %d, sector left: %d, min left: %d, chunk size: %d\n", inode_left, sector_left, min_left, chunk_size);
 
       if (chunk_size <= 0)
         break;
@@ -512,7 +459,6 @@ inode_read_at (struct inode *inode, void *buffer_, off_t size, off_t offset)
       bytes_read += chunk_size;
     }
   free (bounce);
-  // printf("bytes read: %d\n", bytes_read);
   lock_release (&inode->inode_lock);
   return bytes_read;
 }
@@ -536,37 +482,11 @@ grow_indirect_block (block_sector_t *sector, block_sector_t *indirect_sector, in
       if (indirect_block->indirect_blocks[i] == *sector)
         allocate_block (&indirect_block->indirect_blocks[i]);
     }
-    // block_write (fs_device, data->block[NUM_DIRECT], indirect_block);
     free(indirect_block);
   }
-
-
-  //allocate space if it is not being used
-  // for (int i = 0; i < num_sectors; i++)
-  // {
-  //   if (indirect_block->indirect_blocks[i] == 0)
-  //     allocate_block (indirect_block->indirect_blocks[i]);
-  // }
   success = true;
   return success;
 }
-
-// static bool
-// grow_double_indirect_block (struct double_indirect_block_struct *double_indirect_block, int num_sectors)
-// {
-//   bool success = false;
-
-//   int double_indirect_sectors = DIV_ROUND_UP(num_sectors, 128);
-//   //allocate space. grow_indirect_block checks if it is being used
-//   //double_indirect_blocks[i] could != 0 but indirect blocks might not be full
-//   for (int i = 0; i < double_indirect_sectors; i++)
-//   {
-//     int indirect_sectors = i == double_indirect_sectors - 1 ? num_sectors % 128 : 128;
-//     grow_indirect_block (double_indirect_block->double_indirect_blocks[i], indirect_sectors);
-//   }
-//   success = true;
-//   return success;
-// }
 
 /* Grows the inode to new_length */
 static bool 
@@ -581,13 +501,12 @@ inode_grow (struct inode_disk *data, block_sector_t *sector, off_t new_length)
   
   //determine how many direct sectors will be needed
   int direct_sectors = sectors > NUM_DIRECT ? NUM_DIRECT : sectors;
-  // printf ("grow sector %d length %d sectors %d\n", *sector, new_length, sectors);
+
   //if there is space in the direct pointers to grow, then allocate new space
   for (int i=0; i<direct_sectors; i++)
   {
     if (data->block[i] == *sector)
       {
-        // printf ("allocate %d\n", i);
         allocate_block (&data->block[i]);
       }
   }
@@ -603,21 +522,7 @@ inode_grow (struct inode_disk *data, block_sector_t *sector, off_t new_length)
 
   //determine how many indirect sectors will be needed
   int indirect_sectors = sectors > 128 ? 128 : sectors;
-  // printf ("indirect sectors %d\n", indirect_sectors);
   grow_indirect_block (sector, &data->block[NUM_DIRECT], indirect_sectors);
-
-  //check if indirect was ever used
-  // if (data->block[NUM_DIRECT] == 0)
-  //   allocate_indirect_block (data->block[NUM_DIRECT], indirect_sectors);
-  // else
-  // {
-  //   //get the indirect block and grow it
-  //   struct indirect_block_struct *indirect_block = calloc(1, sizeof *indirect_block);
-  //   block_read(fs_device, data->block[NUM_DIRECT], indirect_block);
-  //   grow_indirect_block (indirect_block, indirect_sectors);
-  //   // block_write (fs_device, data->block[NUM_DIRECT], indirect_block);
-  //   free(indirect_block);
-  // }
 
   //determine how many left over after indirect blocks
   sectors -= indirect_sectors;
@@ -644,16 +549,6 @@ inode_grow (struct inode_disk *data, block_sector_t *sector, off_t new_length)
     {
       int indirect_sectors = i == double_indirect_max_idx - 1 ? double_indirect_sectors % 128 : 128;
       grow_indirect_block (sector, &double_indirect_block->double_indirect_blocks[i], indirect_sectors);
-      // if (double_indirect_block->double_indirect_blocks[i].indirect_blocks == 0)
-      //   allocate_indirect_block (double_indirect_block->double_indirect_blocks[i].indirect_blocks, indirect_sectors);
-      // else
-      // {
-      //   struct indirect_block_struct *indirect_block = calloc(1, sizeof *indirect_block);
-      //   block_read(fs_device, double_indirect_block->double_indirect_blocks[i].indirect_blocks, indirect_block);
-      //   grow_indirect_block (indirect_block, indirect_sectors);
-      //   // block_write (fs_device, double_indirect_block->double_indirect_blocks[i].indirect_blocks, indirect_block);
-      //   free(indirect_block);
-      // }
     }
     free(double_indirect_block);
   }
@@ -674,9 +569,7 @@ inode_write_at (struct inode *inode, const void *buffer_, off_t size,
   const uint8_t *buffer = buffer_;
   off_t bytes_written = 0;
   uint8_t *bounce = NULL;
-  
-  // printf("write sector %d size %d offset %d\n", inode->sector, (int) size, (int) offset);
-  
+    
   lock_acquire (&inode->inode_lock);
   if (inode->deny_write_cnt)
     {
@@ -687,23 +580,17 @@ inode_write_at (struct inode *inode, const void *buffer_, off_t size,
   //want to write at/past EOF
   if (offset >= inode_length (inode))
   {
-    // printf("grow from length %d to off %d + size %d = %d\n", inode_length(inode), offset, size, offset+size);
     //grow file
-    //would this just recopy everything but with more room?
-    //no its empty -> make function with similar code or refactor create?
     if (!inode_grow(&inode->data, &inode->sector, offset + size))
     {
       lock_release (&inode->inode_lock);
-      // printf ("fail\n");
       return 0;
     }
     inode->data.length = offset + size;
-    // printf ("new length %d\n", inode_length (inode));  
   }
 
   while (size > 0) 
     {
-      // printf ("inode_write_at: size: %d, offset: %d\n", (int) size, (int) offset);
       /* Sector to write, starting byte offset within sector. */
       block_sector_t sector_idx = byte_to_sector (inode, offset);
       int sector_ofs = offset % BLOCK_SECTOR_SIZE;
@@ -716,8 +603,6 @@ inode_write_at (struct inode *inode, const void *buffer_, off_t size,
 
       /* Number of bytes to actually write into this sector. */
       int chunk_size = size < min_left ? size : min_left;
-
-      // printf("inode left: %d, sector left: %d, min left: %d, chunk size: %d\n", inode_left, sector_left, min_left, chunk_size);
 
       if (chunk_size <= 0)
         break;
@@ -746,14 +631,12 @@ inode_write_at (struct inode *inode, const void *buffer_, off_t size,
             memset (bounce, 0, BLOCK_SECTOR_SIZE);
           memcpy (bounce + sector_ofs, buffer + bytes_written, chunk_size);
           block_write (fs_device, sector_idx, bounce);
-          // printf ("else - write sector %d\n", sector_idx);
         }
 
       /* Advance. */
       size -= chunk_size;
       offset += chunk_size;
       bytes_written += chunk_size;
-      // printf ("bytes_written %d\n", bytes_written);
     }
   free (bounce);
   lock_release (&inode->inode_lock);

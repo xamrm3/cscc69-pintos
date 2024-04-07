@@ -190,17 +190,18 @@ static bool
 create (const char *file, unsigned initial_size)
 {
   check_below (file);
+  if (thread_current()->removed)
+    return false;
+  
   bool success;
-
   char *path = rel_to_abs_path (file);
-  // printf ("absolute path %s\n", path);
 
   //get the path as tokens
   char *token, *save_ptr, *path_copy;
-  char **tokens = (char **) malloc (sizeof(char *) * 100);
+  char **tokens = (char **) malloc (sizeof(char *) * 512);
   int idx = 0;
 
-  path_copy = (char *) malloc (sizeof(char) * 100);
+  path_copy = (char *) malloc (sizeof(char) * 512);
   strlcpy (path_copy, path, strlen(path) + 1);
   for (token = strtok_r(path_copy, "/", &save_ptr); token != NULL;
        token = strtok_r(NULL, "/", &save_ptr))
@@ -208,7 +209,6 @@ create (const char *file, unsigned initial_size)
     tokens[idx] = token;
     idx++;
   }
-  // printf ("idx %d\n", idx);
 
   //check that the directory path exists not including last token, which is being created
   struct dir *cur_dir = dir_open_root();
@@ -217,7 +217,6 @@ create (const char *file, unsigned initial_size)
   {
     if (!dir_lookup(cur_dir, tokens[i], &inode))
     {
-      // printf ("Directory %s not found\n", tokens[i]);
       //no directory found, invalid dir
       dir_close(cur_dir);
       return false;
@@ -229,7 +228,6 @@ create (const char *file, unsigned initial_size)
   lock_acquire(&file_lock);
   success = filesys_create_with_dir(tokens[idx-1], initial_size, cur_dir);
   lock_release(&file_lock);
-
   dir_close(cur_dir);
   return success;
 }
@@ -241,14 +239,13 @@ remove (const char *file)
   bool success;
 
   char *path = rel_to_abs_path (file);
-  // printf ("absolute path %s\n", path);
 
   //get the path as tokens
   char *token, *save_ptr, *path_copy;
-  char **tokens = (char **) malloc (sizeof(char *) * 100);
+  char **tokens = (char **) malloc (sizeof(char *) * 512);
   int idx = 0;
 
-  path_copy = (char *) malloc (sizeof(char) * 100);
+  path_copy = (char *) malloc (sizeof(char) * 512);
   strlcpy (path_copy, path, strlen(path) + 1);
   for (token = strtok_r(path_copy, "/", &save_ptr); token != NULL;
        token = strtok_r(NULL, "/", &save_ptr))
@@ -256,7 +253,6 @@ remove (const char *file)
     tokens[idx] = token;
     idx++;
   }
-  // printf ("idx %d\n", idx);
 
   //check that the directory path exists not including last token, which is being removed
   struct dir *cur_dir = dir_open_root();
@@ -265,7 +261,6 @@ remove (const char *file)
   {
     if (!dir_lookup(cur_dir, tokens[i], &inode))
     {
-      // printf ("Directory %s not found\n", tokens[i]);
       //no directory found, invalid dir
       dir_close(cur_dir);
       return false;
@@ -277,7 +272,7 @@ remove (const char *file)
   lock_acquire(&file_lock);
   success = filesys_remove_with_dir(tokens[idx-1], cur_dir);
   lock_release(&file_lock);
-
+  thread_current()->removed = true;
   dir_close(cur_dir);
   return success;
 }
@@ -287,16 +282,17 @@ open (const char *file)
 {
   check_below (file);
 
-  // printf ("open %s\n", file);
+  if (thread_current()->removed)
+    return -1;
+
   char *path = rel_to_abs_path (file);
-  // printf ("absolute path %s\n", path); //shouldnt this be /a/b?
 
   //get the path as tokens
   char *token, *save_ptr, *path_copy;
-  char **tokens = (char **) malloc (sizeof(char *) * 100);
+  char **tokens = (char **) malloc (sizeof(char *) * 512);
   int idx = 0;
 
-  path_copy = (char *) malloc (sizeof(char) * 100);
+  path_copy = (char *) malloc (sizeof(char) * 512);
   strlcpy (path_copy, path, strlen(path) + 1);
   for (token = strtok_r(path_copy, "/", &save_ptr); token != NULL;
        token = strtok_r(NULL, "/", &save_ptr))
@@ -304,7 +300,6 @@ open (const char *file)
     tokens[idx] = token;
     idx++;
   }
-  // printf ("idx %d\n", idx);
 
   //check that the directory path exists not including last token, which is being opened
   struct dir *cur_dir = dir_open_root();
@@ -313,10 +308,9 @@ open (const char *file)
   {
     if (!dir_lookup(cur_dir, tokens[i], &inode))
     {
-      // printf ("Directory %s not found\n", tokens[i]);
       //no directory found, invalid dir
       dir_close(cur_dir);
-      return false;
+      return -1;
     }
     dir_close(cur_dir);
     cur_dir = dir_open(inode);
@@ -351,15 +345,16 @@ open (const char *file)
   new_file->fd = cur->free_fd;
   cur->free_fd++;
   new_file->file = filesys_open_with_dir (tokens[idx-1], cur_dir);
-  new_file->is_dir = inode_is_dir(file_get_inode(new_file->file));
 
   if (new_file->file != NULL)
   {
+    new_file->is_dir = inode_is_dir(file_get_inode(new_file->file));
     list_push_back (&cur->opened_files, &new_file->elem);
     dir_close (cur_dir);
     lock_release(&file_lock);
     return new_file->fd;
   }
+
   dir_close(cur_dir);
   free (new_file);
   lock_release(&file_lock);
@@ -409,7 +404,7 @@ write (int fd, const void *buffer, unsigned size)
   check_below(buffer);
   unsigned buffer_limit = 300;
   int num_written = 0;
-  // printf ("write %d size %d\n", fd, size);
+
   if (fd == 1)
   {
     for (; size > buffer_limit; size -= buffer_limit)
@@ -429,7 +424,6 @@ write (int fd, const void *buffer, unsigned size)
     num_written = file_write(file->file, buffer, size);
     lock_release(&file_lock);
   }
-  // printf("***num written %d\n", num_written);
   return num_written;
 }
 
@@ -484,21 +478,20 @@ chdir (const char *dir)
   check_below (dir);
 
   char *path = rel_to_abs_path (dir);
-  // printf ("absolute path %s\n", path);
-  // printf ("cur path %s\n", thread_current()->abs_path);
 
   if (!strcmp (path, "/"))
   {
     thread_current()->abs_path = "/";
+    thread_current()->removed = false;
     return true;
   }
 
   //get the path as tokens
   char *token, *save_ptr, *path_copy;
-  char **tokens = (char **) malloc (sizeof(char *) * 100);
+  char **tokens = (char **) malloc (sizeof(char *) * 512);
   int idx = 0;
 
-  path_copy = (char *) malloc (sizeof(char) * 100);
+  path_copy = (char *) malloc (sizeof(char) * 512);
   strlcpy (path_copy, path, strlen(path) + 1);
   for (token = strtok_r(path_copy, "/", &save_ptr); token != NULL;
        token = strtok_r(NULL, "/", &save_ptr))
@@ -506,7 +499,6 @@ chdir (const char *dir)
     tokens[idx] = token;
     idx++;
   }
-  // printf ("idx %d\n", idx);
 
   //check that the directory exists
   struct dir *cur_dir = dir_open_root();
@@ -515,7 +507,6 @@ chdir (const char *dir)
   {
     if (!dir_lookup(cur_dir, tokens[i], &inode))
     {
-      // printf ("Directory %s not found\n", tokens[i]);
       //no directory found, invalid dir
       dir_close(cur_dir);
       return false;
@@ -526,7 +517,7 @@ chdir (const char *dir)
   dir_close(cur_dir);
 
   //rebuild dir and update
-  char *new_path = malloc(sizeof(char) * 100);
+  char *new_path = malloc(sizeof(char) * 512);
 
   strlcpy (new_path, "/", 2);
   for (int i=0; i<idx; i++)
@@ -536,6 +527,7 @@ chdir (const char *dir)
     strlcat (new_path, tokens[i], strlen(new_path) + strlen(tokens[i]) + 1);
   }
   thread_current()->abs_path = new_path;
+  thread_current()->removed = false;
   return true;
 }
 
@@ -543,19 +535,21 @@ static bool
 mkdir (const char *dir)
 {
   check_below (dir);
-  // printf ("mkdir %s\n", dir);
+
+  if (!strcmp (dir, ""))
+    return false;
+
   char *path = rel_to_abs_path (dir);
-  // printf ("absolute path %s\n", path);
 
   if (!strcmp (path, "/"))
     return false;
 
   //get the path as tokens
   char *token, *save_ptr, *path_copy;
-  char **tokens = (char **) malloc (sizeof(char *) * 100);
+  char **tokens = (char **) malloc (sizeof(char *) * 512);
   int idx = 0;
 
-  path_copy = (char *) malloc (sizeof(char) * 100);
+  path_copy = (char *) malloc (sizeof(char) * 512);
   strlcpy (path_copy, path, strlen(path) + 1);
   for (token = strtok_r(path_copy, "/", &save_ptr); token != NULL;
        token = strtok_r(NULL, "/", &save_ptr))
@@ -661,17 +655,14 @@ rel_to_abs_path (const char *rel_path)
   if (rel_path[0] == '/')
     return (char *) rel_path;
 
-  // printf ("rel path %s, cur_path %s\n", rel_path, thread_current()->abs_path);
-
   char *token, *save_ptr;
   
   //get tokens of rel_path 
-  char *rel_path_copy = (char *) malloc (sizeof(char) * 100); //idk how much space to give so start with 100 chars
-  char **rel_path_tokens = (char **) malloc (sizeof(char *) * 100);
+  char *rel_path_copy = (char *) malloc (sizeof(char) * 512); //largest test has size 512 so set path size to that ig
+  char **rel_path_tokens = (char **) malloc (sizeof(char *) * 512);
   int rel_idx = 0;
 
   strlcpy (rel_path_copy, rel_path, strlen(rel_path) + 1);
-  // printf ("rel path copy %s\n", rel_path_copy);
   for(token = strtok_r(rel_path_copy, "/", &save_ptr); token != NULL; 
       token = strtok_r(NULL, "/", &save_ptr))
   {
@@ -680,12 +671,11 @@ rel_to_abs_path (const char *rel_path)
   }
 
   //get tokens of current thready path
-  char *cur_path_copy = (char *) malloc (sizeof(char) * 100);
-  char **cur_path_tokens = (char **) malloc (sizeof(char *) * 100);
+  char *cur_path_copy = (char *) malloc (sizeof(char) * 512);
+  char **cur_path_tokens = (char **) malloc (sizeof(char *) * 512);
   int cur_idx = 0;
 
   strlcpy (cur_path_copy, thread_current()->abs_path, strlen(thread_current()->abs_path) + 1);
-  // printf ("cur path copy %s\n", cur_path_copy);
   for(token = strtok_r(cur_path_copy, "/", &save_ptr); token != NULL;
       token = strtok_r(NULL, "/", &save_ptr))
   {
@@ -698,11 +688,10 @@ rel_to_abs_path (const char *rel_path)
   //build the absolute path tokens by adding rel_path_copy to end of cur_path_copy
   for (int i=0; i<rel_idx; i++)
   {
-    if (strcmp(rel_path_tokens[i], "..") == 0)
+    if (strcmp(rel_path_tokens[i], "..") == 0 && cur_idx > 0)
     {
       cur_idx--;
-      if (cur_idx < 0)
-        return NULL;
+      cur_path_tokens[cur_idx] = NULL;
     }
     else if (strcmp(rel_path_tokens[i], ".") != 0)
     {
@@ -712,14 +701,14 @@ rel_to_abs_path (const char *rel_path)
   }
 
   //build the absolute path
-  char *abs_path = (char *) malloc (sizeof(char) * cur_idx);
+  char *abs_path = (char *) malloc (sizeof(char) * (cur_idx > 0 ? cur_idx : 1));
   strlcpy (abs_path, "/", 2);
+
   for (int i=0; i<cur_idx; i++)
   {
     if (i != 0)
       strlcat (abs_path, "/", strlen(abs_path) + strlen("/") + 1);
     strlcat (abs_path, cur_path_tokens[i], strlen(abs_path) + strlen(cur_path_tokens[i]) + 1);
-    // printf ("abs path %s\n", abs_path);
   }
   return abs_path;
 }

@@ -93,7 +93,6 @@ fsutil_extract (char **argv UNUSED)
   int temp = 0;
   for (;;)
     {
-      // printf ("fsutil %d\n", temp);
       temp++;
       const char *file_name;
       const char *error;

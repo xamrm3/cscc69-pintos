@@ -45,7 +45,6 @@ filesys_done (void)
 bool
 filesys_create (const char *name, off_t initial_size) 
 {
-  // printf ("filesys create %s\n", name);
   block_sector_t inode_sector = 0;
   struct dir *dir = dir_open_root ();
   bool success = (dir != NULL
@@ -55,7 +54,6 @@ filesys_create (const char *name, off_t initial_size)
   if (!success && inode_sector != 0) 
     free_map_release (inode_sector, 1);
   dir_close (dir);
-  // printf ("filesys create %s, success %d\n", name, success);
   return success;
 }
 
@@ -82,7 +80,6 @@ filesys_create_with_dir (const char *name, off_t initial_size, struct dir *dir)
 struct file *
 filesys_open (const char *name)
 {
-  // printf ("filesys open\n");
   struct dir *dir = dir_open_root ();
   struct inode *inode = NULL;
   if (dir != NULL)
