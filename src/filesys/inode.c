@@ -786,3 +786,10 @@ inode_length (const struct inode *inode)
 {
   return inode->data.length;
 }
+
+/* returns if the inode is a directory*/
+bool
+inode_is_dir (struct inode *inode)
+{
+  return inode->data.is_dir;
+}

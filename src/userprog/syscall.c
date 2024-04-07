@@ -191,9 +191,46 @@ create (const char *file, unsigned initial_size)
 {
   check_below (file);
   bool success;
+
+  char *path = rel_to_abs_path (file);
+  // printf ("absolute path %s\n", path);
+
+  //get the path as tokens
+  char *token, *save_ptr, *path_copy;
+  char **tokens = (char **) malloc (sizeof(char *) * 100);
+  int idx = 0;
+
+  path_copy = (char *) malloc (sizeof(char) * 100);
+  strlcpy (path_copy, path, strlen(path) + 1);
+  for (token = strtok_r(path_copy, "/", &save_ptr); token != NULL;
+       token = strtok_r(NULL, "/", &save_ptr))
+  {
+    tokens[idx] = token;
+    idx++;
+  }
+  // printf ("idx %d\n", idx);
+
+  //check that the directory path exists not including last token, which is being created
+  struct dir *cur_dir = dir_open_root();
+  struct inode *inode;
+  for (int i = 0; i < idx-1; i++)
+  {
+    if (!dir_lookup(cur_dir, tokens[i], &inode))
+    {
+      // printf ("Directory %s not found\n", tokens[i]);
+      //no directory found, invalid dir
+      dir_close(cur_dir);
+      return false;
+    }
+    dir_close(cur_dir);
+    cur_dir = dir_open(inode);
+  }
+
   lock_acquire(&file_lock);
-  success = filesys_create(file, initial_size);
+  success = filesys_create_with_dir(tokens[idx-1], initial_size, cur_dir);
   lock_release(&file_lock);
+
+  dir_close(cur_dir);
   return success;
 }
 
@@ -202,9 +239,46 @@ remove (const char *file)
 {
   check_below (file);
   bool success;
+
+  char *path = rel_to_abs_path (file);
+  // printf ("absolute path %s\n", path);
+
+  //get the path as tokens
+  char *token, *save_ptr, *path_copy;
+  char **tokens = (char **) malloc (sizeof(char *) * 100);
+  int idx = 0;
+
+  path_copy = (char *) malloc (sizeof(char) * 100);
+  strlcpy (path_copy, path, strlen(path) + 1);
+  for (token = strtok_r(path_copy, "/", &save_ptr); token != NULL;
+       token = strtok_r(NULL, "/", &save_ptr))
+  {
+    tokens[idx] = token;
+    idx++;
+  }
+  // printf ("idx %d\n", idx);
+
+  //check that the directory path exists not including last token, which is being removed
+  struct dir *cur_dir = dir_open_root();
+  struct inode *inode;
+  for (int i = 0; i < idx-1; i++)
+  {
+    if (!dir_lookup(cur_dir, tokens[i], &inode))
+    {
+      // printf ("Directory %s not found\n", tokens[i]);
+      //no directory found, invalid dir
+      dir_close(cur_dir);
+      return false;
+    }
+    dir_close(cur_dir);
+    cur_dir = dir_open(inode);
+  }
+
   lock_acquire(&file_lock);
-  success = filesys_remove(file);
+  success = filesys_remove_with_dir(tokens[idx-1], cur_dir);
   lock_release(&file_lock);
+
+  dir_close(cur_dir);
   return success;
 }
 
@@ -212,21 +286,82 @@ static int
 open (const char *file)
 {
   check_below (file);
+
+  // printf ("open %s\n", file);
+  char *path = rel_to_abs_path (file);
+  // printf ("absolute path %s\n", path); //shouldnt this be /a/b?
+
+  //get the path as tokens
+  char *token, *save_ptr, *path_copy;
+  char **tokens = (char **) malloc (sizeof(char *) * 100);
+  int idx = 0;
+
+  path_copy = (char *) malloc (sizeof(char) * 100);
+  strlcpy (path_copy, path, strlen(path) + 1);
+  for (token = strtok_r(path_copy, "/", &save_ptr); token != NULL;
+       token = strtok_r(NULL, "/", &save_ptr))
+  {
+    tokens[idx] = token;
+    idx++;
+  }
+  // printf ("idx %d\n", idx);
+
+  //check that the directory path exists not including last token, which is being opened
+  struct dir *cur_dir = dir_open_root();
+  struct inode *inode;
+  for (int i = 0; i < idx-1; i++)
+  {
+    if (!dir_lookup(cur_dir, tokens[i], &inode))
+    {
+      // printf ("Directory %s not found\n", tokens[i]);
+      //no directory found, invalid dir
+      dir_close(cur_dir);
+      return false;
+    }
+    dir_close(cur_dir);
+    cur_dir = dir_open(inode);
+  }
+
   struct opened_file *new_file = malloc(sizeof(struct opened_file));
-
   struct thread *cur = thread_current();
-  lock_acquire(&file_lock);
 
+  //check if root is being opened
+  if (idx == 0)
+  {
+    lock_acquire(&file_lock);
+    new_file->fd = cur->free_fd;
+    cur->free_fd++;
+    new_file->is_dir = true;
+    new_file->file = (struct file *) dir_open_root();
+    if (new_file->file != NULL)
+    {
+      list_push_back (&cur->opened_files, &new_file->elem);
+      dir_close (cur_dir);
+      lock_release(&file_lock);
+      return new_file->fd;
+    } 
+    free (new_file);
+    dir_close(cur_dir);
+    lock_release(&file_lock);
+    return -1;
+  }
+
+  //something else being opened
+  lock_acquire(&file_lock);
   new_file->fd = cur->free_fd;
   cur->free_fd++;
-  new_file->file = filesys_open(file);
+  new_file->file = filesys_open_with_dir (tokens[idx-1], cur_dir);
+  new_file->is_dir = inode_is_dir(file_get_inode(new_file->file));
 
   if (new_file->file != NULL)
   {
     list_push_back (&cur->opened_files, &new_file->elem);
+    dir_close (cur_dir);
     lock_release(&file_lock);
     return new_file->fd;
   }
+  dir_close(cur_dir);
+  free (new_file);
   lock_release(&file_lock);
   return -1;
 }
@@ -274,7 +409,7 @@ write (int fd, const void *buffer, unsigned size)
   check_below(buffer);
   unsigned buffer_limit = 300;
   int num_written = 0;
-
+  // printf ("write %d size %d\n", fd, size);
   if (fd == 1)
   {
     for (; size > buffer_limit; size -= buffer_limit)
@@ -288,7 +423,7 @@ write (int fd, const void *buffer, unsigned size)
   else
   {
     struct opened_file *file = find_file (fd);
-    if (file == NULL)
+    if (file == NULL || file->is_dir)
       return -1;
     lock_acquire(&file_lock);
     num_written = file_write(file->file, buffer, size);
@@ -330,9 +465,14 @@ close (int fd)
   struct opened_file *file = find_file (fd);
   if (file != NULL)
   {
-    lock_acquire(&file_lock);
-    file_close(file->file);
-    lock_release(&file_lock);
+    if (file->is_dir)
+      dir_close((struct dir *) file->file);
+    else
+    {
+      lock_acquire(&file_lock);
+      file_close(file->file);
+      lock_release(&file_lock);
+    }
     list_remove (&file->elem);
     free(file);
   }
@@ -345,6 +485,7 @@ chdir (const char *dir)
 
   char *path = rel_to_abs_path (dir);
   // printf ("absolute path %s\n", path);
+  // printf ("cur path %s\n", thread_current()->abs_path);
 
   if (!strcmp (path, "/"))
   {
@@ -394,7 +535,7 @@ chdir (const char *dir)
       strlcat (new_path, "/", strlen(new_path) + strlen("/") + 1);
     strlcat (new_path, tokens[i], strlen(new_path) + strlen(tokens[i]) + 1);
   }
-  // printf ("new path %s\n", new_path);
+  thread_current()->abs_path = new_path;
   return true;
 }
 
@@ -519,6 +660,8 @@ rel_to_abs_path (const char *rel_path)
   //check if the ralative path is an absolute path
   if (rel_path[0] == '/')
     return (char *) rel_path;
+
+  // printf ("rel path %s, cur_path %s\n", rel_path, thread_current()->abs_path);
 
   char *token, *save_ptr;
   

@@ -59,6 +59,21 @@ filesys_create (const char *name, off_t initial_size)
   return success;
 }
 
+/* Same as filesys_create but allows the directory to be passed in.
+   Dir should already be opened*/
+bool
+filesys_create_with_dir (const char *name, off_t initial_size, struct dir *dir)
+{
+  block_sector_t inode_sector = 0;
+  bool success = (dir != NULL
+                  && free_map_allocate (1, &inode_sector)
+                  && inode_create (inode_sector, initial_size, false)
+                  && dir_add (dir, name, inode_sector));
+  if (!success && inode_sector != 0)
+    free_map_release (inode_sector, 1);
+  return success;
+}
+
 /* Opens the file with the given NAME.
    Returns the new file if successful or a null pointer
    otherwise.
@@ -76,6 +91,18 @@ filesys_open (const char *name)
   return file_open (inode);
 }
 
+/* similar to filesys_open but allows the directory to be passed it.
+   also checks if the file being returned is actually a directory*/
+struct file *
+filesys_open_with_dir (const char *name, struct dir *dir)
+{
+  struct inode *inode = NULL;
+  dir_lookup (dir, name, &inode);
+  if (inode != NULL && inode_is_dir (inode))
+    return (struct file *) dir_open (inode);
+  return file_open (inode);
+}
+
 /* Deletes the file named NAME.
    Returns true if successful, false on failure.
    Fails if no file named NAME exists,
@@ -88,6 +115,14 @@ filesys_remove (const char *name)
   dir_close (dir); 
 
   return success;
+}
+
+/* Same as filesys_remove but allows the directory to be passed in.
+   Dir should already be opened*/
+bool
+filesys_remove_with_dir (const char *name, struct dir *dir)
+{
+  return dir != NULL && dir_remove (dir, name);
 }
 
 /* Formats the file system. */
